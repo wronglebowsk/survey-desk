@@ -37,3 +37,19 @@ test("catalog covers distinct households, not only servers", () => {
     expect(text, `expected the catalog to cover ${word}`).toContain(word);
   }
 });
+
+test("gpuNeeds is well-formed on entries that carry it", () => {
+  const known = new Set(["nvidia", "amd", "intel", "apple"]);
+  for (const e of CATALOG_SEED) {
+    if (!e.gpuNeeds) continue;
+    expect(e.gpu, `gpuNeeds on ${e.slug} needs gpu !== none`).not.toBe("none");
+    expect(e.gpuNeeds.purpose.length).toBeGreaterThan(3);
+    expect(e.gpuNeeds.vendors.length).toBeGreaterThan(0);
+    for (const v of e.gpuNeeds.vendors) {
+      expect(known.has(v), `${e.slug}: vendor ${v}`).toBe(true);
+    }
+    if (e.gpuNeeds.minVramGb !== undefined) expect(e.gpuNeeds.minVramGb).toBeGreaterThan(0);
+  }
+  const withNeeds = CATALOG_SEED.filter((e) => e.gpuNeeds).map((e) => e.slug);
+  expect(withNeeds).toEqual(expect.arrayContaining(["frigate", "immich", "jellyfin", "ollama"]));
+});

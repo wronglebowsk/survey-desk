@@ -37,6 +37,12 @@ project Denstead):
 - RAM requirements compare against fitted capacity (firmware, or usable + a
   recorded shortage margin), while the display leads with usable GiB;
 - disks are decimal GB as sold, excluding USB sticks and SMART-failed drives;
+- GPUs are read by model (vendor, dedicated VRAM where measurable, core count on
+  Apple, integrated vs discrete); entries with `gpuNeeds` get a code-composed
+  note — *"LLM inference on NVIDIA GeForce RTX 5070 Ti (15.9 GiB)"* or
+  *"no NVIDIA / AMD / APPLE GPU for LLM inference — runs on CPU"* — and a
+  `required` GPU whose vendor/VRAM does not match becomes a miss that names both
+  sides;
 - `describe()` and `requirement()` label every number and print unmeasured
   values as `not measured`.
 

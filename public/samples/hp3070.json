@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "collector": "denstead-survey/0.1",
-  "generated_at": "2026-12-21T03:21:44+00:00",
+  "generated_at": "2026-12-21T04:47:53+00:00",
   "kernel": "7.3.9-070309-generic",
   "identity": {
     "vendor": "HP",
@@ -159,14 +159,18 @@
       {
         "description": "Intel Corporation TigerLake-H GT1 [UHD Graphics]",
         "pci_id": "8086:9a60",
-        "vendor": "intel"
+        "vendor": "intel",
+        "vram_mb": null,
+        "gpu_cores": null
       }
     ],
     "dgpu": [
       {
         "description": "NVIDIA Corporation GA104M [GeForce RTX 3070 Mobile / Max-Q]",
         "pci_id": "10de:24dd",
-        "vendor": "nvidia"
+        "vendor": "nvidia",
+        "vram_mb": 8192,
+        "gpu_cores": null
       }
     ],
     "driver_hint": "i915; QSV generation to be refined in the plan conversation"

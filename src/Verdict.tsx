@@ -234,6 +234,9 @@ export default function Verdict(props: {
               <div className="app-name">{e.name}</div>
               <div className="app-needs">{e.needs}</div>
               <p className="app-summary">{e.summary}</p>
+              {e.gpu && (
+                <div className={`gpu-note ${e.gpu.state}`}>{e.gpu.text}</div>
+              )}
               {e.replaces.length > 0 && (
                 <div className="replaces">
                   {e.replaces.map((r) => (
@@ -268,6 +271,9 @@ export default function Verdict(props: {
                   <li key={w}>{w}</li>
                 ))}
               </ul>
+              {e.gpu && (
+                <div className={`gpu-note ${e.gpu.state}`}>{e.gpu.text}</div>
+              )}
             </article>
           ))}
           {verdict.misses.length > BUCKET_LIMIT && (
@@ -301,6 +307,9 @@ export default function Verdict(props: {
                   <li key={u}>{u} not measured</li>
                 ))}
               </ul>
+              {e.gpu && (
+                <div className={`gpu-note ${e.gpu.state}`}>{e.gpu.text}</div>
+              )}
             </article>
           ))}
           {verdict.unknown.length > BUCKET_LIMIT && (

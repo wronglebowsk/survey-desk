@@ -19,11 +19,15 @@ lspci. On Windows (`sys.platform == "win32"`) each collector branches to a
 PowerShell/CIM implementation that needs no elevation: Win32_* CIM classes for
 identity, CPU, memory, GPUs and (fallback) disks, Get-PhysicalDisk/Get-Partition
 for storage, Get-NetAdapter/Get-NetIPAddress for network, tpmtool for the TPM
-and the Secure Boot registry state for firmware. The Linux path is unchanged.
+the Secure Boot registry state for firmware and the driver class key's
+qwMemorySize for VRAM. Each GPU entry carries vram_mb (dedicated VRAM where
+measurable; None for shared-memory iGPUs) and gpu_cores (Apple only). The Linux
+path is unchanged.
 """
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import platform
@@ -317,14 +321,46 @@ def collect_gpu():
         vendor = ("intel" if "Intel" in desc else
                   "amd" if ("ATI" in desc or "AMD" in desc) else
                   "nvidia" if "NVIDIA" in desc else "other")
-        entry = {"description": desc, "pci_id": pcid, "vendor": vendor}
+        entry = {"description": desc, "pci_id": pcid, "vendor": vendor,
+                 "vram_mb": None, "gpu_cores": None}
         if vendor == "nvidia" or re.search(r"GeForce|Radeon.*Discrete|RTX|GTX", desc):
             out["dgpu"].append(entry)
         else:
             out["igpu"].append(entry)
+    _linux_vram(out)
     if out["igpu"] and out["igpu"][0]["vendor"] == "intel":
         out["driver_hint"] = "i915; QSV generation to be refined in the plan conversation"
     return out
+
+
+def _linux_vram(out):
+    """Dedicated VRAM for discrete GPUs: nvidia-smi for NVIDIA, amdgpu sysfs for
+    AMD. Integrated GPUs share system RAM, so their vram_mb stays None (a
+    missing reading, not zero)."""
+    found = {"nvidia": [], "amd": []}
+    if shutil.which("nvidia-smi"):
+        try:
+            raw = _run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], timeout=10)
+            for line in raw.splitlines():
+                n = _int_or_none(line.strip().split(",")[0])
+                if n:
+                    found["nvidia"].append(n)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    for path in sorted(glob.glob("/sys/class/drm/card*/device/mem_info_vram_total")):
+        try:
+            with open(path, "r", encoding="ascii", errors="replace") as fh:
+                n = _int_or_none(fh.read().strip())
+        except OSError:
+            continue
+        if n:
+            found["amd"].append(n // (1024 * 1024))
+    for vendor_key in ("nvidia", "amd"):
+        entries = [e for e in out["dgpu"] if e["vendor"] == vendor_key]
+        values = found[vendor_key]
+        for i, entry in enumerate(entries):
+            if i < len(values) and values[i] > 0:
+                entry["vram_mb"] = values[i]
 
 
 def collect_firmware():
@@ -633,7 +669,8 @@ def _darwin_gpu():
         vendor = ("apple" if "apple" in vendor_raw else "intel" if "intel" in vendor_raw else
                   "amd" if ("amd" in vendor_raw or "ati" in vendor_raw) else
                   "nvidia" if "nvidia" in vendor_raw else "other")
-        entry = {"description": model, "pci_id": None, "vendor": vendor}
+        entry = {"description": model, "pci_id": None, "vendor": vendor,
+                 "vram_mb": None, "gpu_cores": _int_or_none(gpu.get("sppci_cores"))}
         if vendor in ("amd", "nvidia"):
             out["dgpu"].append(entry)
         else:
@@ -942,12 +979,23 @@ def _win_network():
 def _win_gpu():
     out = {"igpu": [], "dgpu": []}
     try:
-        rows = _win_list(_win_json(
-            "Get-CimInstance Win32_VideoController | Select Name,AdapterCompatibility,PNPDeviceID "
-            "| ConvertTo-Json -Compress"
-        ))
+        data = _win_json(
+            "$root='HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}';"
+            "$reg=@();"
+            "Get-ChildItem $root -ErrorAction SilentlyContinue | ForEach-Object {"
+            " $p=Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue;"
+            " if ($p.DriverDesc) { $reg += [pscustomobject]@{Desc=$p.DriverDesc;"
+            "  Match=$p.MatchingDeviceId;Qw=$p.'HardwareInformation.qwMemorySize'} }"
+            "};"
+            "[pscustomobject]@{"
+            " Gpus=@(Get-CimInstance Win32_VideoController | Select Name,AdapterCompatibility,PNPDeviceID);"
+            " Reg=$reg} | ConvertTo-Json -Depth 4 -Compress"
+        )
     except (OSError, ValueError, subprocess.SubprocessError):
         return out | {"note": "Win32_VideoController unavailable"}
+    data = data if isinstance(data, dict) else {}
+    rows = _win_list(data.get("Gpus"))
+    reg_rows = [r for r in _win_list(data.get("Reg")) if isinstance(r, dict)]
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -968,7 +1016,20 @@ def _win_gpu():
             vendor = "other"
         m = re.search(r"VEN_([0-9A-Fa-f]{4}).*?DEV_([0-9A-Fa-f]{4})", pnp)
         pci_id = ("%s:%s" % (m.group(1), m.group(2))).lower() if m else None
-        entry = {"description": name, "pci_id": pci_id, "vendor": vendor}
+        # Win32_VideoController.AdapterRAM is a 32-bit field that caps at 4 GB;
+        # the driver class key's qwMemorySize is the real 64-bit value.
+        vram_mb = None
+        pnp_low = pnp.lower()
+        for r in reg_rows:
+            match = str(r.get("Match") or "").lower()
+            desc = str(r.get("Desc") or "").strip().lower()
+            if (match and pnp_low.startswith(match)) or desc == name.lower():
+                qw = _int_or_none(r.get("Qw"))
+                if qw and qw > 0:
+                    vram_mb = qw // (1024 * 1024)
+                break
+        entry = {"description": name, "pci_id": pci_id, "vendor": vendor,
+                 "vram_mb": vram_mb, "gpu_cores": None}
         if vendor == "nvidia" or re.search(r"GeForce|RTX|GTX|Radeon\s*(RX|Pro|Discrete)", name):
             out["dgpu"].append(entry)
         else:

@@ -761,6 +761,25 @@ main {
   margin-left: 0;
   font-size: 0.8rem;
 }
+.gpu-note {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+.gpu-note.accelerated {
+  color: var(--accent);
+}
+.gpu-note.cpu,
+.gpu-note.unmeasured {
+  color: var(--muted);
+}
+.gpu-needs {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--accent);
+}
 .msg {
   display: flex;
   flex-direction: column;

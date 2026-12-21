@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "collector": "denstead-survey/0.1",
-  "generated_at": "2026-12-21T04:42:27+00:00",
+  "generated_at": "2026-12-21T04:47:32+00:00",
   "kernel": "11",
   "identity": {
     "vendor": "ASUS",
@@ -226,14 +226,18 @@
       {
         "description": "Intel(R) UHD Graphics 770",
         "pci_id": "8086:4680",
-        "vendor": "intel"
+        "vendor": "intel",
+        "vram_mb": null,
+        "gpu_cores": null
       }
     ],
     "dgpu": [
       {
         "description": "NVIDIA GeForce RTX 5070 Ti",
         "pci_id": "10de:2c05",
-        "vendor": "nvidia"
+        "vendor": "nvidia",
+        "vram_mb": 16303,
+        "gpu_cores": null
       }
     ]
   },

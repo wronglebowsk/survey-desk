@@ -51,6 +51,7 @@ function toEntry(doc: Doc<"catalog">): CatalogEntry {
     diskGb: doc.diskGb,
     cores: doc.cores,
     gpu: doc.gpu,
+    gpuNeeds: doc.gpuNeeds ?? null,
     depends: doc.depends,
     requires: doc.requires,
     replaces: doc.replaces,
@@ -97,18 +98,21 @@ function buildDeskContext(
       name: e.name,
       needs: requirement(e),
       replaces: e.replaces,
+      gpu: e.gpuAdvice?.text ?? null,
     })),
     misses: v.misses.map((e) => ({
       slug: e.slug,
       name: e.name,
       needs: requirement(e),
       why: e.why,
+      gpu: e.gpuAdvice?.text ?? null,
     })),
     unknown: v.unknown.map((e) => ({
       slug: e.slug,
       name: e.name,
       needs: requirement(e),
       unknown: e.unknown,
+      gpu: e.gpuAdvice?.text ?? null,
     })),
     plan: plan.map((e) => ({
       slug: e.slug,
@@ -117,6 +121,7 @@ function buildDeskContext(
       replaces: e.replaces,
       requires: e.requires,
       why: e.why,
+      gpu: e.gpuAdvice?.text ?? null,
     })),
     examples: ex.map((e) => ({ name: e.name, sentence: e.sentence })),
     counts: {
@@ -226,6 +231,7 @@ function shapeAssessed(e: AssessedEntry) {
     roleExamples: e.roleExamples,
     why: e.why,
     unknown: e.unknown,
+    gpu: e.gpuAdvice ?? null,
   };
 }
 

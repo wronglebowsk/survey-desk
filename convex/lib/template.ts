@@ -14,9 +14,9 @@ export type DeskContext = {
   spec: MachineSpec;
   unread: string[];
   unmeasured: string[];
-  fits: Array<{ slug: string; name: string; needs: string; replaces: string[] }>;
-  misses: Array<{ slug: string; name: string; needs: string; why: string[] }>;
-  unknown: Array<{ slug: string; name: string; needs: string; unknown: string[] }>;
+  fits: Array<{ slug: string; name: string; needs: string; replaces: string[]; gpu?: string | null }>;
+  misses: Array<{ slug: string; name: string; needs: string; why: string[]; gpu?: string | null }>;
+  unknown: Array<{ slug: string; name: string; needs: string; unknown: string[]; gpu?: string | null }>;
   plan: Array<{
     slug: string;
     name: string;
@@ -24,6 +24,7 @@ export type DeskContext = {
     replaces: string[];
     requires: string[];
     why: string[];
+    gpu?: string | null;
   }>;
   examples: Array<{ name: string; sentence: string }>;
   counts: { catalog: number; fits: number; misses: number; unknown: number };

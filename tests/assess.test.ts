@@ -6,6 +6,7 @@ import {
   buildPlan,
   describe as describeSpec,
   examples,
+  gpuShortName,
   machine,
   requirement,
   unmeasured,
@@ -298,5 +299,118 @@ describe("template desk (no model)", () => {
     const text = templateNarrative(deskContext(s));
     expect(text).toContain("None of the 4 apps in the catalog could be judged");
     expect(text).toContain("not a no");
+  });
+});
+
+describe("gpu model detail", () => {
+  const gpuCatalog: CatalogEntry[] = [
+    {
+      slug: "llm",
+      name: "LLM",
+      kind: "service",
+      url: "https://example.test/llm",
+      summary: "A local LLM runtime.",
+      ramMinGb: 0.5,
+      diskGb: 4,
+      cores: 1,
+      gpu: "optional",
+      gpuNeeds: { purpose: "LLM inference", vendors: ["nvidia", "amd", "apple"], minVramGb: 8 },
+      depends: [],
+      requires: [],
+      replaces: [],
+      roleExamples: [],
+    },
+    {
+      slug: "cuda",
+      name: "CudaBox",
+      kind: "service",
+      url: "https://example.test/cuda",
+      summary: "Needs an NVIDIA GPU.",
+      ramMinGb: 0.5,
+      diskGb: 4,
+      cores: 1,
+      gpu: "required",
+      gpuNeeds: { purpose: "CUDA compute", vendors: ["nvidia"] },
+      depends: [],
+      requires: [],
+      replaces: [],
+      roleExamples: [],
+    },
+  ];
+  const DGPU = {
+    igpu: [{ description: "Intel(R) UHD Graphics 770", vendor: "intel", vram_mb: null }],
+    dgpu: [{ description: "NVIDIA GeForce RTX 5070 Ti", vendor: "nvidia", vram_mb: 16303 }],
+  };
+
+  test("gpuShortName trims vendor noise but keeps real model names", () => {
+    expect(gpuShortName("Intel Corporation Alder Lake-P GT2 [Iris Xe Graphics]")).toBe("Iris Xe Graphics");
+    expect(gpuShortName("NVIDIA Corporation GA104M [GeForce RTX 3070 Mobile / Max-Q]")).toBe(
+      "GeForce RTX 3070 Mobile / Max-Q",
+    );
+    expect(gpuShortName("Intel(R) UHD Graphics 770")).toBe("Intel UHD Graphics 770");
+    expect(gpuShortName("Apple M1")).toBe("Apple M1");
+  });
+
+  test("describe names the GPUs and their VRAM", () => {
+    const s = survey({ ramBytes: 64 * GIB, physBytes: 64 * GIB, cores: 16, devices: BIG_DISK, gpu: DGPU });
+    expect(describeSpec(machine(s))).toBe(
+      "RAM 64.0 GiB usable · disk 100 GB · 16 cores · GPU NVIDIA GeForce RTX 5070 Ti (15.9 GiB) + Intel UHD Graphics 770",
+    );
+  });
+
+  test("optional gpuNeeds reports the device that accelerates it", () => {
+    const v = assess(survey({ gpu: DGPU }), gpuCatalog);
+    const llm = v.fits.find((e) => e.slug === "llm");
+    expect(llm?.gpuAdvice).toEqual({
+      state: "accelerated",
+      text: "LLM inference on NVIDIA GeForce RTX 5070 Ti (15.9 GiB)",
+    });
+    const cuda = v.fits.find((e) => e.slug === "cuda");
+    expect(cuda?.gpuAdvice).toEqual({
+      state: "accelerated",
+      text: "CUDA compute on NVIDIA GeForce RTX 5070 Ti (15.9 GiB)",
+    });
+  });
+
+  test("a required GPU whose vendor does not match is a miss that names both sides", () => {
+    const s = survey({ gpu: { igpu: [{ description: "Intel(R) UHD Graphics 770", vendor: "intel" }], dgpu: [] } });
+    const v = assess(s, gpuCatalog);
+    expect(v.fits.map((e) => e.slug)).toContain("llm");
+    const cuda = v.misses.find((e) => e.slug === "cuda");
+    expect(cuda?.why).toContain("needs a NVIDIA GPU for CUDA compute; this machine has Intel UHD Graphics 770");
+  });
+
+  test("an Intel iGPU without a matching vendor is a CPU-path note, not a miss", () => {
+    const s = survey({ gpu: { igpu: [{ description: "Intel(R) UHD Graphics 770", vendor: "intel" }], dgpu: [] } });
+    const v = assess(s, gpuCatalog);
+    const llm = v.fits.find((e) => e.slug === "llm");
+    expect(llm?.gpuAdvice).toEqual({
+      state: "cpu",
+      text: "no NVIDIA / AMD / APPLE GPU for LLM inference — runs on CPU (has Intel UHD Graphics 770)",
+    });
+  });
+
+  test("minVramGb gates the accelerated path", () => {
+    const s = survey({ gpu: { dgpu: [{ description: "NVIDIA GeForce RTX 3060", vendor: "nvidia", vram_mb: 6144 }], igpu: [] } });
+    const v = assess(s, [gpuCatalog[0]]);
+    expect(v.fits[0].gpuAdvice).toEqual({
+      state: "cpu",
+      text: "LLM inference wants 8+ GiB VRAM — NVIDIA GeForce RTX 3060 (6 GiB) is short, CPU path",
+    });
+  });
+
+  test("Apple unified memory is compared against capacity for minVramGb", () => {
+    const s = survey({
+      ramBytes: 7.5 * GIB,
+      physBytes: 8 * GIB,
+      gpu: { dgpu: [], igpu: [{ description: "Apple M1", vendor: "apple", gpu_cores: 8 }] },
+    });
+    const v = assess(s, [gpuCatalog[0]]);
+    expect(v.fits[0].gpuAdvice).toEqual({ state: "accelerated", text: "LLM inference on Apple M1 (8 GPU cores)" });
+  });
+
+  test("an unmeasured GPU gives an unmeasured note, not a CPU claim", () => {
+    const v = assess(survey({ dropGroup: "gpu" }), [gpuCatalog[0]]);
+    expect(v.fits[0].gpuAdvice).toEqual({ state: "unmeasured", text: "GPU not measured" });
   });
 });

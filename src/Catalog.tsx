@@ -13,6 +13,7 @@ type Entry = {
   diskGb: number;
   cores: number;
   gpu: "required" | "optional" | "none";
+  gpuNeeds: { purpose: string; vendors: string[]; minVramGb?: number } | null;
   depends: string[];
   requires: string[];
   replaces: string[];
@@ -117,6 +118,12 @@ export default function Catalog() {
             </div>
             <p className="summary">{e.summary}</p>
             <div className="needs">{needs(e)}</div>
+            {e.gpuNeeds && (
+              <div className="gpu-needs">
+                GPU {e.gpu}: {e.gpuNeeds.purpose} on {e.gpuNeeds.vendors.join(" / ")}
+                {e.gpuNeeds.minVramGb ? ` · ${e.gpuNeeds.minVramGb}+ GiB VRAM` : ""}
+              </div>
+            )}
             {e.replaces.length > 0 && (
               <div className="replaces">
                 {e.replaces.map((r) => (

@@ -23,6 +23,36 @@ const USB_TRANSPORTS = new Set(["usb", "sdmmc"]);
 export type GpuNeed = "required" | "optional" | "none";
 export type GpuReading = "required" | "optional" | "none";
 
+/** What an entry wants from a GPU when it says gpu !== "none". */
+export type GpuNeeds = {
+  /** what the GPU accelerates, e.g. "video transcoding" */
+  purpose: string;
+  /** vendors whose GPU accelerates it: "nvidia" | "amd" | "intel" | "apple" */
+  vendors: string[];
+  /** minimum VRAM (GiB) for the accelerated path; Apple compares unified memory */
+  minVramGb?: number;
+};
+
+/** One GPU reading from the survey, normalised for the verdict. */
+export type GpuDevice = {
+  /** full model string from the survey */
+  name: string;
+  /** compact label ("RTX 5070 Ti", "Apple M1") */
+  short: string;
+  vendor: string; // nvidia | amd | intel | apple | other
+  /** dedicated VRAM in GiB; null when shared with system RAM or not reported */
+  vramGb: number | null;
+  /** Apple GPU cores when the survey reported them */
+  cores: number | null;
+  integrated: boolean;
+};
+
+/** Code-composed GPU note for an entry whose gpuNeeds the machine was judged against. */
+export type GpuAdvice = {
+  state: "accelerated" | "cpu" | "unmeasured";
+  text: string;
+};
+
 export type CatalogEntry = {
   slug: string;
   name: string;
@@ -34,6 +64,7 @@ export type CatalogEntry = {
   diskGb: number;
   cores: number;
   gpu: GpuNeed;
+  gpuNeeds?: GpuNeeds | null;
   depends: string[];
   requires: string[];
   replaces: string[];
@@ -55,9 +86,15 @@ export type MachineSpec = {
   diskGb: number | null;
   cores: number | null;
   gpu: boolean | null;
+  /** every GPU the survey named, discrete first then integrated */
+  gpuDevices?: GpuDevice[];
 };
 
-export type AssessedEntry = CatalogEntry & { why: string[]; unknown: string[] };
+export type AssessedEntry = CatalogEntry & {
+  why: string[];
+  unknown: string[];
+  gpuAdvice?: GpuAdvice | null;
+};
 
 export type Verdict = {
   fits: AssessedEntry[];
@@ -161,6 +198,112 @@ function gpuOf(survey: AnyObj, unread: Set<string>): boolean | null {
   return Boolean(gpu.igpu?.length || gpu.dgpu?.length);
 }
 
+/** Compact GPU label: "Intel Corporation Alder Lake-P GT2 [Iris Xe Graphics]" → "Iris Xe Graphics". */
+export function gpuShortName(description: string): string {
+  let s = String(description ?? "").trim();
+  const bracket = s.match(/\[([^\]]+)\]\s*$/);
+  if (bracket) s = bracket[1].trim();
+  else s = s.replace(/^(?:Intel|NVIDIA|AMD\/ATI|AMD|Advanced Micro Devices, Inc\.|Apple Inc\.)\s+Corporation\s+/i, "");
+  s = s.replace(/\((?:R|TM)\)/gi, "").replace(/\s+/g, " ").trim();
+  return s || String(description ?? "").trim();
+}
+
+function gpuDevicesOf(survey: AnyObj, unread: Set<string>): GpuDevice[] {
+  if (unread.has("gpu")) return [];
+  const gpu = isObj(survey?.gpu) ? survey.gpu : {};
+  const out: GpuDevice[] = [];
+  const add = (list: unknown, integrated: boolean) => {
+    if (!Array.isArray(list)) return;
+    for (const g of list) {
+      if (!isObj(g)) continue;
+      const name = String(g.description ?? g.name ?? "").trim();
+      if (!name) continue;
+      const vramMb = typeof g.vram_mb === "number" && g.vram_mb > 0 ? g.vram_mb : null;
+      const cores = typeof g.gpu_cores === "number" && g.gpu_cores > 0 ? Math.trunc(g.gpu_cores) : null;
+      out.push({
+        name,
+        short: gpuShortName(name),
+        vendor: String(g.vendor ?? "other").toLowerCase(),
+        vramGb: vramMb === null ? null : round1(vramMb / 1024),
+        cores,
+        integrated,
+      });
+    }
+  };
+  add(gpu.dgpu, false);
+  add(gpu.igpu, true);
+  return out;
+}
+
+/** "RTX 5070 Ti (15.9 GiB)" / "Apple M1 (8 GPU cores)" / "UHD Graphics 770". */
+function gpuLabel(dev: GpuDevice): string {
+  let label = dev.short;
+  if (!dev.integrated && dev.vramGb !== null) {
+    label += ` (${Number.isInteger(dev.vramGb) ? dev.vramGb : dev.vramGb.toFixed(1)} GiB)`;
+  } else if (dev.cores !== null) {
+    label += ` (${dev.cores} GPU cores)`;
+  }
+  return label;
+}
+
+function gpuText(spec: MachineSpec): string {
+  if (spec.gpu === null) return "GPU not measured";
+  if (spec.gpu === false) return "no GPU";
+  const devs = spec.gpuDevices ?? [];
+  if (!devs.length) return "GPU present";
+  return "GPU " + devs.slice(0, 3).map(gpuLabel).join(" + ");
+}
+
+function gpuMatch(devices: GpuDevice[], needs: GpuNeeds, spec: MachineSpec): GpuDevice | null {
+  const vendors = (needs.vendors ?? []).map((v) => String(v).toLowerCase());
+  for (const dev of devices) {
+    if (!vendors.includes(dev.vendor)) continue;
+    if (needs.minVramGb !== undefined) {
+      if (dev.vendor === "apple") {
+        const unified = spec.ramCapacityGib ?? spec.ramGib;
+        if (unified === null || unified < needs.minVramGb) continue;
+      } else if (dev.vramGb === null || dev.vramGb < needs.minVramGb) continue;
+    }
+    return dev;
+  }
+  return null;
+}
+
+function gpuAdviceOf(entry: CatalogEntry, spec: MachineSpec): GpuAdvice | null {
+  const needs = entry.gpuNeeds;
+  if (!needs || entry.gpu === "none") return null;
+  if (spec.gpu === null) return { state: "unmeasured", text: "GPU not measured" };
+  const devices = spec.gpuDevices ?? [];
+  const match = gpuMatch(devices, needs, spec);
+  if (match) {
+    return { state: "accelerated", text: `${needs.purpose} on ${gpuLabel(match)}` };
+  }
+  const vendors = (needs.vendors ?? []).map((v) => String(v).toUpperCase());
+  const vendorsText = vendors.join(" / ");
+  if (!devices.length) {
+    return { state: "cpu", text: `no GPU — ${needs.purpose} runs on CPU (wants ${vendorsText})` };
+  }
+  const vendorMatch = devices.find((d) => vendors.some((v) => v.toLowerCase() === d.vendor));
+  if (vendorMatch && needs.minVramGb !== undefined) {
+    return {
+      state: "cpu",
+      text: `${needs.purpose} wants ${needs.minVramGb}+ GiB VRAM — ${gpuLabel(vendorMatch)} is short, CPU path`,
+    };
+  }
+  const shortList = devices.slice(0, 2).map((d) => d.short).join(" + ");
+  return { state: "cpu", text: `no ${vendorsText} GPU for ${needs.purpose} — runs on CPU (has ${shortList})` };
+}
+
+function gpuNeedText(needs: GpuNeeds, spec: MachineSpec): string {
+  const vendors = (needs.vendors ?? []).map((v) => String(v).toUpperCase()).join(" / ");
+  const ask = needs.minVramGb !== undefined
+    ? `needs a ${vendors} GPU with ${needs.minVramGb} GiB VRAM for ${needs.purpose}`
+    : `needs a ${vendors} GPU for ${needs.purpose}`;
+  const devs = spec.gpuDevices ?? [];
+  const has = devs.length ? devs.map(gpuLabel).join(" + ") : "no GPU";
+  return `${ask}; this machine has ${has}`;
+}
+
 /** Which prerequisites machine() could not read — RAM/disk/cores/GPU, not section names. */
 export function unmeasured(spec: MachineSpec): string[] {
   const out: string[] = [];
@@ -181,6 +324,7 @@ export function machine(survey: SurveyShape | AnyObj): MachineSpec {
     diskGb: diskOf(survey, unread),
     cores: coresOf(survey, unread),
     gpu: gpuOf(survey, unread),
+    gpuDevices: gpuDevicesOf(survey, unread),
   };
 }
 
@@ -206,7 +350,7 @@ export function describe(spec: MachineSpec): string {
   const bits = [ram, disk];
   if (spec.cores) bits.push(`${spec.cores} core${spec.cores === 1 ? "" : "s"}`);
   else if (spec.cores === null) bits.push("cores not measured");
-  bits.push(spec.gpu === true ? "GPU present" : spec.gpu === false ? "no GPU" : "GPU not measured");
+  bits.push(gpuText(spec));
   return bits.join(" · ");
 }
 
@@ -257,8 +401,16 @@ export function assess(survey: SurveyShape | AnyObj, entries: CatalogEntry[]): V
     if (entry.gpu === "required") {
       if (gpu === null) unknownBits.push("GPU");
       else if (gpu === false) reasons.push("needs a GPU");
+      else if (entry.gpuNeeds && !gpuMatch(spec.gpuDevices ?? [], entry.gpuNeeds, spec)) {
+        reasons.push(gpuNeedText(entry.gpuNeeds, spec));
+      }
     }
-    const item: AssessedEntry = { ...entry, why: reasons, unknown: unknownBits };
+    const item: AssessedEntry = {
+      ...entry,
+      why: reasons,
+      unknown: unknownBits,
+      gpuAdvice: gpuAdviceOf(entry, spec),
+    };
     if (reasons.length) misses.push(item);
     else if (unknownBits.length) unknown.push(item);
     else fits.push(item);

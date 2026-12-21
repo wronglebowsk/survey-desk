@@ -36,6 +36,7 @@ export default defineSchema({
     diskGb: v.number(),
     cores: v.number(),
     gpu: v.union(v.literal("required"), v.literal("optional"), v.literal("none")),
+    gpuNeeds: v.optional(v.any()),
     depends: v.array(v.string()),
     requires: v.array(v.string()),
     replaces: v.array(v.string()),
