@@ -63,7 +63,7 @@ You can override it at any time with your own endpoint:
 |---|---|---|
 | **Convex** | Schema, indexes, reactive verdicts & live terminal-to-browser handoff (`bySession`), transactional stack budget validation (`setStack`), demo rate limiting (`demoUsage`), HTTP endpoint (`POST /survey`), `"use node"` actions | `convex/schema.ts`, `convex/surveys.ts`, `convex/usage.ts`, `convex/chat.ts`, `convex/catalog.ts`, `convex/http.ts`, `convex/config.ts` |
 | **Mastra** | Agent runtime + 5 tools (`machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, `add_to_stack`) for narrative redrafts and multi-turn goal-to-stack planning | `convex/desk.ts` (`@mastra/core/agent`, `@mastra/core/tools`, `createTool`, zod schemas) |
-| **Sentry** | React error boundary / survey context and node-action exception capture — **inert until a DSN is set** | `src/main.tsx`, `src/Verdict.tsx`, `convex/desk.ts` |
+| **Sentry** | Live error monitoring, React 19 error hooks + ErrorBoundary, Browser Tracing, Session Replay, Vite source maps (`@sentry/bundler-plugins`), structured logs & metrics, and Mastra AI Agent Tracing (`SentryMastraExporter` + `@mastra/observability`) | `src/instrument.ts`, `src/main.tsx`, `src/Verdict.tsx`, `vite.config.ts`, `convex/desk.ts` |
 
 Convex features used: schema, indexes, queries, mutations, internal mutations, actions,
 `"use node"` actions, HTTP actions, realtime subscriptions.
@@ -122,7 +122,8 @@ npx wrangler deploy
 | `APP_URL` | Convex deployment | base URL returned by the one-liner endpoint |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Convex deployment | optional rate-limited demo model (visitors can always override with BYO) |
 | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | Vite build | Convex client + HTTP actions endpoints |
-| `VITE_SENTRY_DSN`, `SENTRY_DSN` | Vite build / Convex | enable Sentry (off when unset) |
+| `VITE_SENTRY_DSN`, `SENTRY_DSN` | Vite build / Convex | live Sentry DSNs (frontend React project + backend `node-mastra` project) |
+| `VITE_SENTRY_RELEASE`, `SENTRY_RELEASE`, `SENTRY_AUTH_TOKEN` | Vite build / Convex | release tagging and automatic hidden source-map uploads via `@sentry/bundler-plugins/vite` |
 | `TARGET_URL`, `PROXY_TOKEN`, `PORT` | `scripts/llm-proxy.mjs` | bearer-token gate in front of a LAN model |
 
 ## One-line survey from any machine (Linux, macOS, or Windows)
@@ -163,7 +164,7 @@ convex/
   config.ts        what this deployment has switched on (names only, never keys)
   http.ts          POST /survey (?session=), GET /health
 src/
-  App.tsx, Home.tsx, Verdict.tsx, Catalog.tsx, ModelPanel.tsx, router.tsx, model.ts
+  instrument.ts, main.tsx, App.tsx, Home.tsx, Verdict.tsx, Catalog.tsx, ModelPanel.tsx, router.tsx, model.ts
 public/
   collect.py       multi-OS read-only survey collector (Linux, macOS, Windows; from Denstead, MIT)
   samples/         6 real fleet surveys (Linux, macOS, Windows) + old-mini (all 3 buckets) + partial
@@ -181,6 +182,5 @@ The Linux survey collector base (`public/collect.py`), the initial 13 catalog en
 
 - **Firecrawl** catalog growth ("paste any self-hosted app's docs URL → extract requirements into the live catalog").
 - **Daytona** "digital twin": create a sandbox sized to the surveyed machine's CPU/RAM/disk and dry-run the stack install plan.
-- **Sentry** live DSN wiring on production.
 
 Screenshots: `docs/screenshots/` (including `verdict-old-mini.png` for all three buckets and `verdict-ask.png` for live Mastra stack building).

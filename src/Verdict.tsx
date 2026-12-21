@@ -171,6 +171,11 @@ export default function Verdict(props: {
         question: text,
         ...(hasModel(props.pref) ? { model: modelArg(props.pref) } : {}),
       });
+      Sentry.logger.info("Submitted desk question", {
+        surveyId: String(surveyId),
+        mode: hasModel(props.pref) ? "byo" : "demo",
+      });
+      Sentry.metrics.count("ui.desk.ask", 1);
     } catch (e) {
       Sentry.captureException(e);
       setChatError(errText(e));
@@ -225,6 +230,13 @@ export default function Verdict(props: {
     try {
       const res = await setStack({ id: surveyId, stack: next });
       if (!res.ok) setStackError(res.error ?? "That would not fit on this machine.");
+      else {
+        Sentry.logger.info("Updated machine stack", {
+          surveyId: String(surveyId),
+          size: res.stack.length,
+        });
+        Sentry.metrics.count("ui.stack.add", 1);
+      }
     } catch (e) {
       Sentry.captureException(e);
       setStackError(errText(e));

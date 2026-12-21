@@ -1,9 +1,12 @@
 "use node";
 
 import process from "node:process";
-import { Agent } from "@mastra/core/agent";
-import { createTool } from "@mastra/core/tools";
 import * as Sentry from "@sentry/node";
+import { Agent } from "@mastra/core/agent";
+import { Mastra } from "@mastra/core/mastra";
+import type { ObservabilityExporter } from "@mastra/core/observability";
+import { createTool } from "@mastra/core/tools";
+import { Observability } from "@mastra/observability";
 import { ConvexError, v } from "convex/values";
 import { z } from "zod";
 import { action, type ActionCtx } from "./_generated/server";
@@ -12,21 +15,55 @@ import { api, internal } from "./_generated/api";
 import { stackClosure, validateModelBaseUrl } from "./lib/assess";
 import type { DeskContext } from "./lib/template";
 
-if (process.env.SENTRY_DSN) {
+const SENTRY_ENV = process.env.SENTRY_ENVIRONMENT ?? "production";
+
+if (process.env.SENTRY_DSN && !Sentry.isInitialized()) {
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
-    tracesSampleRate: 0.1,
-    environment: process.env.SENTRY_ENVIRONMENT ?? "production",
+    tracesSampleRate: SENTRY_ENV === "development" ? 1.0 : 0.25,
+    environment: SENTRY_ENV,
+    release: process.env.SENTRY_RELEASE || undefined,
+    integrations: [Sentry.consoleLoggingIntegration({ levels: ["warn", "error"] })],
   });
 }
 
-function reportError(err: unknown, where: string) {
+function reportError(err: unknown, where: string, surveyId?: string) {
   if (process.env.SENTRY_DSN) {
     Sentry.withScope((scope) => {
       scope.setTag("desk", where);
+      if (surveyId) scope.setContext("survey", { id: surveyId });
       Sentry.captureException(err);
     });
+    Sentry.logger.error("Survey Desk agent failure", {
+      where,
+      surveyId: surveyId ?? "unknown",
+      message: err instanceof Error ? err.message : String(err),
+    });
   }
+}
+
+async function flushSentry() {
+  if (process.env.SENTRY_DSN) {
+    await Sentry.flush(2000);
+  }
+}
+
+/**
+ * Bind a Mastra Agent to Sentry's Observability exporter so agent runs, model
+ * generations and tool calls appear in Sentry Agent Tracing (Explore -> Agents).
+ */
+function tracedAgent(key: string, agent: Agent): Agent {
+  if (!process.env.SENTRY_DSN) return agent;
+  const observability = new Observability({
+    configs: {
+      default: {
+        serviceName: "survey-desk",
+        exporters: [new Sentry.SentryMastraExporter() as unknown as ObservabilityExporter],
+      },
+    },
+  });
+  const mastra = new Mastra({ agents: { [key]: agent }, observability });
+  return mastra.getAgent(key);
 }
 
 type ModelSpec =
@@ -143,32 +180,60 @@ export const explain = action({
     if (!facts) return { ok: false, by: null, error: null };
 
     try {
-      const agent = new Agent({
-        id: "survey-desk-explainer",
-        name: "Survey Desk",
-        instructions: EXPLAIN_INSTRUCTIONS,
-        model: resolved.spec,
-      });
-      const res = await withTimeout(
-        agent.generate(`FACTS:\n${JSON.stringify(facts)}`, {
-          maxSteps: 2,
-          modelSettings: { temperature: 0.3 },
-        }),
-        60_000,
-        "Mastra explain",
+      const result = await Sentry.startSpan(
+        {
+          name: "desk.explain",
+          op: "convex.action",
+          attributes: {
+            "survey.id": String(args.surveyId),
+            "desk.model": modelName(resolved.spec),
+            "desk.model_source": resolved.source,
+          },
+        },
+        async () => {
+          const agent = tracedAgent(
+            "explainer",
+            new Agent({
+              id: "survey-desk-explainer",
+              name: "Survey Desk",
+              instructions: EXPLAIN_INSTRUCTIONS,
+              model: resolved.spec,
+            }),
+          );
+          const res = await withTimeout(
+            agent.generate(`FACTS:\n${JSON.stringify(facts)}`, {
+              maxSteps: 2,
+              modelSettings: { temperature: 0.3 },
+            }),
+            60_000,
+            "Mastra explain",
+          );
+          const text = cleanText(res.text);
+          if (text.length < 40 || text.length > 1200) return { ok: false, by: null, error: null };
+          const by = modelName(resolved.spec);
+          await ctx.runMutation(internal.surveys.setNarrative, {
+            id: args.surveyId,
+            narrative: text,
+            by,
+          });
+          Sentry.logger.info("Redrafted survey narrative", {
+            surveyId: String(args.surveyId),
+            model: by,
+            source: resolved.source,
+          });
+          Sentry.metrics.count("desk.explain.success", 1, {
+            attributes: { source: resolved.source },
+          });
+          return { ok: true, by, error: null };
+        },
       );
-      const text = cleanText(res.text);
-      if (text.length < 40 || text.length > 1200) return { ok: false, by: null, error: null };
-      const by = modelName(resolved.spec);
-      await ctx.runMutation(internal.surveys.setNarrative, {
-        id: args.surveyId,
-        narrative: text,
-        by,
-      });
-      return { ok: true, by, error: null };
+      return result;
     } catch (err) {
-      reportError(err, "explain");
+      reportError(err, "explain", String(args.surveyId));
+      Sentry.metrics.count("desk.explain.error", 1);
       return { ok: false, by: null, error: null };
+    } finally {
+      await flushSentry();
     }
   },
 });
@@ -384,40 +449,67 @@ export const ask = action({
     let text = "";
     let used = modelName(resolved.spec);
     try {
-      const tools = makeDeskTools(ctx, args.surveyId, facts);
-      const agent = new Agent({
-        id: "survey-desk-clerk",
-        name: "Survey Desk clerk",
-        instructions: CLERK_INSTRUCTIONS,
-        model: resolved.spec,
-        tools,
-      });
+      await Sentry.startSpan(
+        {
+          name: "desk.ask",
+          op: "convex.action",
+          attributes: {
+            "survey.id": String(args.surveyId),
+            "desk.model": used,
+            "desk.model_source": resolved.source,
+            "desk.history_turns": prior.length,
+          },
+        },
+        async () => {
+          const tools = makeDeskTools(ctx, args.surveyId, facts);
+          const agent = tracedAgent(
+            "clerk",
+            new Agent({
+              id: "survey-desk-clerk",
+              name: "Survey Desk clerk",
+              instructions: CLERK_INSTRUCTIONS,
+              model: resolved.spec,
+              tools,
+            }),
+          );
 
-      const historyLines = prior
-        .filter((m) => m.model !== "error" && m.model !== "limit")
-        .slice(-8)
-        .map((m) => `${m.role === "user" ? "Visitor" : "Desk"}: ${m.text}`);
+          const historyLines = prior
+            .filter((m) => m.model !== "error" && m.model !== "limit")
+            .slice(-8)
+            .map((m) => `${m.role === "user" ? "Visitor" : "Desk"}: ${m.text}`);
 
-      const promptParts = [
-        `Machine: ${facts.describe}.`,
-        `Fits ${facts.counts.fits} of ${facts.counts.catalog}; misses ${facts.counts.misses}; unknown ${facts.counts.unknown}.`,
-        `Not measured: ${facts.unmeasured.length ? facts.unmeasured.join(", ") : "none"}.`,
-        `Current stack: ${facts.stack?.length ? facts.stack.join(", ") : "empty"}.`,
-      ];
-      if (historyLines.length > 0) {
-        promptParts.push("", "Recent conversation:", ...historyLines);
-      }
-      promptParts.push("", `Visitor says: ${question}`);
+          const promptParts = [
+            `Machine: ${facts.describe}.`,
+            `Fits ${facts.counts.fits} of ${facts.counts.catalog}; misses ${facts.counts.misses}; unknown ${facts.counts.unknown}.`,
+            `Not measured: ${facts.unmeasured.length ? facts.unmeasured.join(", ") : "none"}.`,
+            `Current stack: ${facts.stack?.length ? facts.stack.join(", ") : "empty"}.`,
+          ];
+          if (historyLines.length > 0) {
+            promptParts.push("", "Recent conversation:", ...historyLines);
+          }
+          promptParts.push("", `Visitor says: ${question}`);
 
-      const res = await withTimeout(
-        agent.generate(promptParts.join("\n"), { maxSteps: 6, modelSettings: { temperature: 0.2 } }),
-        75_000,
-        "Mastra ask",
+          const res = await withTimeout(
+            agent.generate(promptParts.join("\n"), { maxSteps: 6, modelSettings: { temperature: 0.2 } }),
+            75_000,
+            "Mastra ask",
+          );
+          const cleaned = cleanText(res.text);
+          if (cleaned.length >= 2) text = cleaned.slice(0, 1200);
+          Sentry.logger.info("Desk clerk answered", {
+            surveyId: String(args.surveyId),
+            model: used,
+            source: resolved.source,
+            chars: text.length,
+          });
+          Sentry.metrics.count("desk.ask.success", 1, {
+            attributes: { source: resolved.source },
+          });
+        },
       );
-      const cleaned = cleanText(res.text);
-      if (cleaned.length >= 2) text = cleaned.slice(0, 1200);
     } catch (err) {
-      reportError(err, "ask");
+      reportError(err, "ask", String(args.surveyId));
+      Sentry.metrics.count("desk.ask.error", 1);
     }
     if (!text) {
       text =
@@ -431,6 +523,7 @@ export const ask = action({
       text,
       model: used,
     });
+    await flushSentry();
     return { text, model: used };
   },
 });

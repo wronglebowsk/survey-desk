@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+.env.sentry-build-plugin
 
 # Local Convex backend state (created by `npx convex dev` local deployments)
 .convex
