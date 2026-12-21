@@ -46,7 +46,6 @@ test("create stores a survey and the verdict derives three buckets", async () =>
     source: "paste",
     label: "tiny box",
   });
-  expect(created.returning).toBe(false);
 
   const v = await t.query(api.surveys.verdict, { id: created.id });
   expect(v).not.toBeNull();
@@ -63,17 +62,6 @@ test("create stores a survey and the verdict derives three buckets", async () =>
   // no model is needed and no scheduler is involved.
   expect(v!.narrativeBy).toBe("template");
   expect(v!.narrative).toContain("catalog apps fit");
-});
-
-test("the same machine twice is reported as returning, with the earlier survey attached", async () => {
-  const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
-  const a = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
-  const b = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
-  expect(b.returning).toBe(true);
-  const v = await t.query(api.surveys.verdict, { id: b.id });
-  expect(v!.previous).not.toBeNull();
-  expect(v!.previous!.id).toBe(a.id);
 });
 
 test("a survey that measured nothing lands in the could-not-tell bucket, not misses", async () => {

@@ -15,10 +15,6 @@ const SUGGESTIONS = ["What can this machine be?", "What should I run first?", "W
 /** Buckets show this many cards before a "Show all" toggle. */
 const BUCKET_LIMIT = 6;
 
-function fmtNum(n: number | null, unit: string): string {
-  return n === null ? "not measured" : `${n.toFixed(1)} ${unit}`;
-}
-
 export default function Verdict(props: {
   id: string;
   pref: ModelPref | null;
@@ -146,18 +142,6 @@ export default function Verdict(props: {
     }
   }
 
-  const changes: string[] = [];
-  if (verdict.previous) {
-    const p = verdict.previous;
-    const c = verdict;
-    if (p.spec.ramGib !== c.spec.ramGib) changes.push(`RAM: ${fmtNum(p.spec.ramGib, "GiB usable")} → ${fmtNum(c.spec.ramGib, "GiB usable")}`);
-    if (p.spec.diskGb !== c.spec.diskGb) changes.push(`Disk: ${fmtNum(p.spec.diskGb, "GB")} → ${fmtNum(c.spec.diskGb, "GB")}`);
-    if (p.spec.cores !== c.spec.cores) changes.push(`Cores: ${p.spec.cores ?? "not measured"} → ${c.spec.cores ?? "not measured"}`);
-    if (p.spec.gpu !== c.spec.gpu) changes.push(`GPU: ${p.spec.gpu === null ? "not measured" : p.spec.gpu ? "present" : "no GPU"} → ${c.spec.gpu === null ? "not measured" : c.spec.gpu ? "present" : "no GPU"}`);
-    if (p.counts.fits !== c.counts.fits) changes.push(`Apps that fit: ${p.counts.fits} → ${c.counts.fits} of ${c.counts.catalog}`);
-    if (p.counts.unknown !== c.counts.unknown) changes.push(`Could not tell: ${p.counts.unknown} → ${c.counts.unknown}`);
-  }
-
   const modelReady = hasModel(props.pref);
   const modelLine = hasModel(props.pref) ? props.pref.model.trim() : "no model yet";
   const narrativeBy = verdict.narrativeBy ?? null;
@@ -275,27 +259,6 @@ export default function Verdict(props: {
           </div>
         )}
       </section>
-
-      {verdict.previous && (
-        <section className="card previous">
-          <div className="card-head">
-            <h2>Seen before</h2>
-            <span className="badge">
-              <Link to={`/s/${verdict.previous.id}`}>earlier survey</Link> ·{" "}
-              {fmtDate(verdict.previous.createdAt)}
-            </span>
-          </div>
-          {changes.length > 0 ? (
-            <ul className="changes">
-              {changes.map((c) => (
-                <li key={c}>{c}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No measured change since the earlier survey of this machine.</p>
-          )}
-        </section>
-      )}
 
       <section className="card narrative">
         <div className="card-head">

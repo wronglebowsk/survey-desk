@@ -18,7 +18,7 @@ same measured facts, never from a guess.
 | **Survey** | Drop a `survey.json` (the file a survey stick writes, or the output of the one-line collector), paste JSON, or click one of five real surveys from my own fleet. |
 | **Assess** | The verdict is computed in code against a 44-service catalog across 13 household categories, in realtime, from the survey's measured sections. |
 | **Explain** | Every survey gets a baseline verdict narrative assembled in code from the measured facts. Add a model (your own) and a Mastra agent redrafts it in plain prose. |
-| **Decide** | The owner edits and saves the role sentence. A returning machine (same firmware UUID/serial) shows what changed since last time. |
+| **Decide** | The owner edits and saves the role sentence — the why is theirs, the probe just drafts it. |
 | **Ask** | "Can it run Immich?" "What should I run first?" After you add a model, the Mastra clerk answers through tools over the same facts: `machine_facts`, `catalog_fit`, `run_plan`. |
 
 ### Three buckets, never two

@@ -13,7 +13,6 @@ import {
   unreadSections,
   type AssessedEntry,
   type CatalogEntry,
-  type MachineSpec,
   type Verdict,
 } from "./lib/assess";
 import { templateNarrative, type DeskContext } from "./lib/template";
@@ -136,20 +135,15 @@ function buildDeskContext(
 async function insertSurvey(
   ctx: MutationCtx,
   args: { raw: any; source: "upload" | "paste" | "demo" | "collector"; label?: string },
-): Promise<{ id: Id<"surveys">; returning: boolean }> {
+): Promise<Id<"surveys">> {
   validateSurvey(args.raw);
   const spec = machine(args.raw);
-  const machineKey = machineKeyOf(args.raw);
   const unread = unreadSections(args.raw);
   const label = args.label?.trim().slice(0, 80) || undefined;
-  const prior = await ctx.db
-    .query("surveys")
-    .withIndex("by_machine", (q) => q.eq("machineKey", machineKey))
-    .collect();
   const id = await ctx.db.insert("surveys", {
     label,
     source: args.source,
-    machineKey,
+    machineKey: machineKeyOf(args.raw),
     schemaVersion: 1,
     raw: args.raw,
     headline: describe(spec),
@@ -162,7 +156,7 @@ async function insertSurvey(
   const entries = await entriesOf(ctx);
   const dctx = buildDeskContext(id, label ?? null, args.raw, unread, entries);
   await ctx.db.patch(id, { narrative: templateNarrative(dctx), narrativeBy: "template" });
-  return { id, returning: prior.length > 0 };
+  return id;
 }
 
 export const create = mutation({
@@ -172,8 +166,8 @@ export const create = mutation({
     label: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { id, returning } = await insertSurvey(ctx, args);
-    return { id, returning };
+    const id = await insertSurvey(ctx, args);
+    return { id };
   },
 });
 
@@ -184,8 +178,7 @@ export const ingest = internalMutation({
     label: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { id } = await insertSurvey(ctx, args);
-    return id;
+    return await insertSurvey(ctx, args);
   },
 });
 
@@ -246,38 +239,6 @@ export const verdict = query({
     const plan = buildPlan(v);
     const ex = examples(v);
 
-    const family = await ctx.db
-      .query("surveys")
-      .withIndex("by_machine", (q) => q.eq("machineKey", survey.machineKey))
-      .collect();
-    const past = family.filter((s) => s.createdAt < survey.createdAt && s._id !== survey._id);
-    past.sort((a, b) => b.createdAt - a.createdAt);
-    const prev = past[0];
-    let previous: null | {
-      id: string;
-      createdAt: number;
-      headline: string;
-      label: string | null;
-      spec: MachineSpec;
-      counts: { catalog: number; fits: number; misses: number; unknown: number };
-    } = null;
-    if (prev) {
-      const pv = verdictOf(prev.raw, entries);
-      previous = {
-        id: prev._id,
-        createdAt: prev.createdAt,
-        headline: prev.headline,
-        label: prev.label ?? null,
-        spec: machine(prev.raw),
-        counts: {
-          catalog: entries.length,
-          fits: pv.fits.length,
-          misses: pv.misses.length,
-          unknown: pv.unknown.length,
-        },
-      };
-    }
-
     return {
       id: survey._id,
       label: survey.label ?? null,
@@ -310,7 +271,6 @@ export const verdict = query({
         misses: v.misses.length,
         unknown: v.unknown.length,
       },
-      previous,
     };
   },
 });
