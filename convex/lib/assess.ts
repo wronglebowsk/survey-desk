@@ -460,3 +460,72 @@ export function buildPlan(verdict: Verdict, limit = 4): AssessedEntry[] {
     })
     .slice(0, limit);
 }
+
+const INFRA_NAMES: Record<string, string> = {
+  postgres: "PostgreSQL",
+  mariadb: "MariaDB",
+  mysql: "MySQL",
+  redis: "Redis",
+  sqlite: "SQLite",
+};
+
+/** "postgres" → "PostgreSQL", "caddy" → "Caddy": a slug fit to show a person. */
+export function prettySlug(slug: string): string {
+  const key = String(slug ?? "").toLowerCase();
+  if (INFRA_NAMES[key]) return INFRA_NAMES[key];
+  const text = String(slug ?? "");
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
+function joinWords(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function sentenceCase(text: string): string {
+  const t = String(text ?? "").trim();
+  if (!t) return t;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/**
+ * One plain-language paragraph for a "run first" step: what the app is for
+ * (the catalog's role sentence), what leans on it, what it expects underneath,
+ * what it replaces and how the GPU helps — assembled from catalog text and the
+ * verdict, never invented.
+ */
+export function planStory(entry: AssessedEntry, verdict: Verdict): string {
+  const parts: string[] = [];
+  const role = (entry.roleExamples ?? []).map((s) => String(s).trim()).filter(Boolean)[0];
+  if (role) parts.push(/[.!?]$/.test(role) ? role : `${role}.`);
+
+  const consumers = verdict.fits
+    .filter((e) => e.slug !== entry.slug && (e.depends ?? []).includes(entry.slug))
+    .map((e) => e.name);
+  if (consumers.length === 1) {
+    parts.push(`${consumers[0]} leans on it, so it goes in before that.`);
+  } else if (consumers.length === 2) {
+    parts.push(`${consumers[0]} and ${consumers[1]} lean on it, so it goes in before them.`);
+  } else if (consumers.length > 2) {
+    parts.push(`${consumers[0]}, ${consumers[1]} and ${consumers.length - 2} more lean on it, so it goes in before them.`);
+  }
+
+  if (entry.requires.length > 0) {
+    parts.push(`It will want ${joinWords(entry.requires.map(prettySlug))} underneath first — infrastructure the catalog does not ship.`);
+  }
+  if (entry.depends.length > 0) {
+    const deps = entry.depends.map((d) => {
+      const hit = [...verdict.fits, ...verdict.misses, ...verdict.unknown].find((e) => e.slug === d);
+      return hit ? hit.name : prettySlug(d);
+    });
+    parts.push(`It expects ${joinWords(deps)} to already be running.`);
+  }
+  if (entry.replaces.length > 0) {
+    parts.push(`It takes the place of ${joinWords(entry.replaces)}.`);
+  }
+  if (entry.gpuAdvice?.text) {
+    parts.push(`${sentenceCase(entry.gpuAdvice.text)}.`);
+  }
+  return parts.join(" ");
+}

@@ -8,6 +8,7 @@ import {
   examples,
   gpuShortName,
   machine,
+  planStory,
   requirement,
   unmeasured,
   unreadSections,
@@ -412,5 +413,50 @@ describe("gpu model detail", () => {
   test("an unmeasured GPU gives an unmeasured note, not a CPU claim", () => {
     const v = assess(survey({ dropGroup: "gpu" }), [gpuCatalog[0]]);
     expect(v.fits[0].gpuAdvice).toEqual({ state: "unmeasured", text: "GPU not measured" });
+  });
+});
+
+describe("plan story", () => {
+  const big = () => survey({ ramBytes: 32 * GIB, physBytes: 32 * GIB, cores: 8, devices: BIG_DISK, gpu: IGPU });
+
+  test("the first step tells what it is for, who leans on it and what it replaces", () => {
+    const v = assess(big(), CATALOG);
+    const plan = buildPlan(v);
+    expect(plan[0].slug).toBe("proxy");
+    expect(planStory(plan[0], v)).toBe(
+      "One front door for the web apps on this box. Photos leans on it, so it goes in before that. It takes the place of a paid tunnel.",
+    );
+  });
+
+  test("a step that needs infrastructure and a dependency says both", () => {
+    const v = assess(big(), CATALOG);
+    const photos = v.fits.find((e) => e.slug === "photos")!;
+    expect(planStory(photos, v)).toBe(
+      "Photo library for the family phones. It will want PostgreSQL and Redis underneath first — infrastructure the catalog does not ship. It expects Proxy to already be running. It takes the place of Google Photos.",
+    );
+  });
+
+  test("a GPU note becomes a sentence in the story", () => {
+    const llm: CatalogEntry = {
+      slug: "llm",
+      name: "LLM",
+      kind: "service",
+      url: "https://example.test/llm",
+      summary: "A local LLM runtime.",
+      ramMinGb: 0.5,
+      diskGb: 4,
+      cores: 1,
+      gpu: "optional",
+      gpuNeeds: { purpose: "LLM inference", vendors: ["nvidia", "amd", "apple"], minVramGb: 8 },
+      depends: [],
+      requires: [],
+      replaces: ["a metered API bill"],
+      roleExamples: ["Local models for notes and summaries."],
+    };
+    const s = survey({ gpu: { igpu: [{ description: "Intel(R) UHD Graphics 770", vendor: "intel" }], dgpu: [] } });
+    const v = assess(s, [llm]);
+    expect(planStory(v.fits[0], v)).toBe(
+      "Local models for notes and summaries. It takes the place of a metered API bill. No NVIDIA / AMD / APPLE GPU for LLM inference — runs on CPU (has Intel UHD Graphics 770).",
+    );
   });
 });

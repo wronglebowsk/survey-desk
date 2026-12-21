@@ -25,6 +25,7 @@ export type DeskContext = {
     requires: string[];
     why: string[];
     gpu?: string | null;
+    story?: string;
   }>;
   examples: Array<{ name: string; sentence: string }>;
   counts: { catalog: number; fits: number; misses: number; unknown: number };

@@ -8,6 +8,7 @@ import {
   describe,
   examples,
   machine,
+  planStory,
   requirement,
   unmeasured,
   unreadSections,
@@ -121,6 +122,7 @@ function buildDeskContext(
       requires: e.requires,
       why: e.why,
       gpu: e.gpuAdvice?.text ?? null,
+      story: planStory(e, v),
     })),
     examples: ex.map((e) => ({ name: e.name, sentence: e.sentence })),
     counts: {
@@ -263,6 +265,7 @@ export const verdict = query({
         requires: e.requires,
         depends: e.depends,
         why: e.why,
+        story: planStory(e, v),
       })),
       examples: ex,
       counts: {

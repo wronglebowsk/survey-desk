@@ -715,6 +715,13 @@ main {
 .plan-name {
   font-weight: 650;
 }
+.plan-story {
+  margin: 6px 0 8px;
+  max-width: 78ch;
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: #dbe7f3;
+}
 .plan-notes {
   display: flex;
   flex-direction: column;
