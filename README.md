@@ -16,7 +16,7 @@ same measured facts, never from a guess.
 | Step | What happens |
 |---|---|
 | **Survey** | Drop a `survey.json` (the file a survey stick writes, or the output of the one-line collector), paste JSON, or click one of five real surveys from my own fleet. |
-| **Assess** | The verdict is computed in code against a 13-app catalog, in realtime, from the survey's measured sections. |
+| **Assess** | The verdict is computed in code against a 44-service catalog across 13 household categories, in realtime, from the survey's measured sections. |
 | **Explain** | Every survey gets a baseline verdict narrative assembled in code from the measured facts. Add a model (your own) and a Mastra agent redrafts it in plain prose. |
 | **Decide** | The owner edits and saves the role sentence. A returning machine (same firmware UUID/serial) shows what changed since last time. |
 | **Ask** | "Can it run Immich?" "What should I run first?" After you add a model, the Mastra clerk answers through tools over the same facts: `machine_facts`, `catalog_fit`, `run_plan`. |
@@ -28,7 +28,7 @@ same measured facts, never from a guess.
   *"needs 4 GiB RAM, this machine has 2.00 GiB"*.
 - **Could not tell** — a prerequisite was not measured. That is a missing
   reading, **not a no**. A survey that read almost nothing (the bundled
-  `m1-mini` sample) lands all 13 apps here instead of claiming any of them fail.
+  `m1-mini` sample) lands all 44 services here instead of claiming any of them fail.
 
 The rules behind that live in `convex/lib/assess.ts` (ported from my local-first
 project Denstead):
@@ -153,8 +153,8 @@ convex/
   lib/assess.ts    assessment core (three buckets, units, evidence rules)
   lib/template.ts  baseline verdict narrative assembled in code from measured facts
   surveys.ts       create/ingest (stores baseline narrative), verdict, context, setRole, setNarrative
-  catalog.ts       list, seed (13 entries), lexical search ("Google Photos" → Immich)
-  catalogData.ts   13 catalog entries (requirements, replaces, depends, requires)
+  catalog.ts       list, seed (44 entries), lexical search ("Google Photos" → Immich)
+  catalogData.ts   44 catalog entries (requirements, replaces, depends, requires)
   desk.ts          "use node": Mastra explain (redraft narrative) + ask (tools, timeouts); model required per request
   chat.ts          message list + append
   config.ts        what this deployment has (names only, never keys)

@@ -44,6 +44,7 @@ function toEntry(doc: Doc<"catalog">): CatalogEntry {
     slug: doc.slug,
     name: doc.name,
     kind: doc.kind,
+    category: doc.category ?? null,
     url: doc.url,
     summary: doc.summary,
     ramMinGb: doc.ramMinGb,

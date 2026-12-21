@@ -230,8 +230,8 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
             CPU, RAM, disks, GPU and firmware — partial readings are kept and named.
           </li>
           <li>
-            <strong>Assess.</strong> Convex stores the survey and computes the verdict against a
-            13-app catalog in realtime. The numbers are code; every claim quotes the measurement.
+            <strong>Assess.</strong> Convex stores the survey and computes the verdict against the
+            service catalog in realtime. The numbers are code; every claim quotes the measurement.
           </li>
           <li>
             <strong>Advise.</strong> Add a model — any OpenAI-compatible endpoint, your key in your

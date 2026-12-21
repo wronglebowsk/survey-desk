@@ -13,6 +13,9 @@ const SUGGESTIONS = [
   "What was not measured?",
 ];
 
+/** Buckets show this many cards before a "Show all" toggle. */
+const BUCKET_LIMIT = 6;
+
 function fmtNum(n: number | null, unit: string): string {
   return n === null ? "not measured" : `${n.toFixed(1)} ${unit}`;
 }
@@ -37,6 +40,7 @@ export default function Verdict(props: {
   const [chatError, setChatError] = useState<string | null>(null);
   const [redrafting, setRedrafting] = useState(false);
   const explained = useRef<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState({ fits: false, misses: false, unknown: false });
 
   useEffect(() => {
     if (!verdict) return;
@@ -225,7 +229,7 @@ export default function Verdict(props: {
             Fits <span className="count">{verdict.counts.fits}</span>
           </h2>
           {verdict.fits.length === 0 && <p className="muted small">Nothing fits on these readings.</p>}
-          {verdict.fits.map((e) => (
+          {(expanded.fits ? verdict.fits : verdict.fits.slice(0, BUCKET_LIMIT)).map((e) => (
             <article className="app-card" key={e.slug}>
               <div className="app-name">{e.name}</div>
               <div className="app-needs">{e.needs}</div>
@@ -241,13 +245,21 @@ export default function Verdict(props: {
               )}
             </article>
           ))}
+          {verdict.fits.length > BUCKET_LIMIT && (
+            <button
+              className="link-btn bucket-more"
+              onClick={() => setExpanded((s) => ({ ...s, fits: !s.fits }))}
+            >
+              {expanded.fits ? "Show fewer" : `Show all ${verdict.fits.length}`}
+            </button>
+          )}
         </div>
 
         <div className="bucket-col misses">
           <h2>
             Close but not a fit <span className="count">{verdict.counts.misses}</span>
           </h2>
-          {verdict.misses.map((e) => (
+          {(expanded.misses ? verdict.misses : verdict.misses.slice(0, BUCKET_LIMIT)).map((e) => (
             <article className="app-card" key={e.slug}>
               <div className="app-name">{e.name}</div>
               <div className="app-needs">{e.needs}</div>
@@ -258,6 +270,14 @@ export default function Verdict(props: {
               </ul>
             </article>
           ))}
+          {verdict.misses.length > BUCKET_LIMIT && (
+            <button
+              className="link-btn bucket-more"
+              onClick={() => setExpanded((s) => ({ ...s, misses: !s.misses }))}
+            >
+              {expanded.misses ? "Show fewer" : `Show all ${verdict.misses.length}`}
+            </button>
+          )}
         </div>
 
         <div className="bucket-col unknown">
@@ -272,7 +292,7 @@ export default function Verdict(props: {
                 : ""}
             </p>
           )}
-          {verdict.unknown.map((e) => (
+          {(expanded.unknown ? verdict.unknown : verdict.unknown.slice(0, BUCKET_LIMIT)).map((e) => (
             <article className="app-card" key={e.slug}>
               <div className="app-name">{e.name}</div>
               <div className="app-needs">{e.needs}</div>
@@ -283,6 +303,14 @@ export default function Verdict(props: {
               </ul>
             </article>
           ))}
+          {verdict.unknown.length > BUCKET_LIMIT && (
+            <button
+              className="link-btn bucket-more"
+              onClick={() => setExpanded((s) => ({ ...s, unknown: !s.unknown }))}
+            >
+              {expanded.unknown ? "Show fewer" : `Show all ${verdict.unknown.length}`}
+            </button>
+          )}
         </div>
       </section>
 

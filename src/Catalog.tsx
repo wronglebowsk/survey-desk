@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 
@@ -6,6 +6,7 @@ type Entry = {
   slug: string;
   name: string;
   kind: string;
+  category: string | null;
   url: string;
   summary: string;
   ramMinGb: number;
@@ -39,38 +40,67 @@ function needs(e: Entry): string {
 export default function Catalog() {
   const entries = useQuery(api.catalog.list);
   const [q, setQ] = useState("");
+  const [cat, setCat] = useState<string>("all");
 
   const all = (entries ?? []) as Entry[];
+  const categories = useMemo(
+    () => Array.from(new Set(all.map((e) => e.category).filter(Boolean))).sort() as string[],
+    [all],
+  );
+
   const needle = q.trim().toLowerCase();
-  const shown = needle
-    ? all.filter((e) =>
-        [e.name, e.slug, e.summary, ...e.replaces, ...e.requires, ...e.depends]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle),
-      )
-    : all;
+  const shown = all.filter((e) => {
+    if (cat !== "all" && e.category !== cat) return false;
+    if (!needle) return true;
+    return [e.name, e.slug, e.summary, e.category ?? "", ...e.replaces, ...e.requires, ...e.depends]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle);
+  });
 
   return (
     <div className="page catalog">
       <div className="eyebrow">the service catalog</div>
       <h1>What the desk knows how to place</h1>
       <p className="lede">
-        Thirteen self-hosted services with their measured requirements, what they replace, and what
-        they need underneath. Every verdict is computed against this list.
+        {all.length > 0
+          ? `${all.length} self-hosted services across ${categories.length} parts of the house`
+          : "Every self-hosted service"}{" "}
+        — with measured requirements, what each replaces, and what it needs underneath. Every
+        verdict is computed against this list.
       </p>
 
       <div className="catalog-search">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search… try Google Photos, Dropbox, DNS"
+          placeholder="Search… try Google Photos, a printer, a game night, DNS"
           spellCheck={false}
         />
         <span className="muted small">
           {shown.length} of {all.length}
         </span>
       </div>
+
+      {categories.length > 0 && (
+        <div className="cat-filter">
+          <button
+            className={`chip clickable ${cat === "all" ? "chip-on" : ""}`}
+            onClick={() => setCat("all")}
+          >
+            all
+          </button>
+          {categories.map((c) => (
+            <button
+              key={c}
+              className={`chip clickable ${cat === c ? "chip-on" : ""}`}
+              onClick={() => setCat(c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
 
       {entries === undefined && <div className="loading">Loading catalog…</div>}
 
@@ -83,7 +113,7 @@ export default function Catalog() {
                   {e.name}
                 </a>
               </h2>
-              <span className="slug">{e.slug}</span>
+              <span className="cat-tag">{e.category ?? "misc"}</span>
             </div>
             <p className="summary">{e.summary}</p>
             <div className="needs">{needs(e)}</div>

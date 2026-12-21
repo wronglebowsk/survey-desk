@@ -27,6 +27,7 @@ export type CatalogEntry = {
   slug: string;
   name: string;
   kind: string;
+  category?: string | null;
   url: string;
   summary: string;
   ramMinGb: number;

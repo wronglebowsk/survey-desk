@@ -11,6 +11,7 @@ export const list = query({
       slug: d.slug,
       name: d.name,
       kind: d.kind,
+      category: d.category ?? null,
       url: d.url,
       summary: d.summary,
       ramMinGb: d.ramMinGb,
@@ -29,7 +30,7 @@ export const list = query({
   },
 });
 
-/** Idempotent: upserts the 13 seed entries by slug. */
+/** Idempotent: upserts the seed catalog entries by slug. */
 export const seed = mutation({
   args: {},
   handler: async (ctx) => {
@@ -42,6 +43,7 @@ export const seed = mutation({
         slug: e.slug,
         name: e.name,
         kind: e.kind,
+        category: e.category ?? undefined,
         url: e.url,
         summary: e.summary,
         ramMinGb: e.ramMinGb,
@@ -80,7 +82,7 @@ export const search = query({
     if (!q) return docs.map((d) => ({ slug: d.slug, name: d.name, replaces: d.replaces, score: 0 }));
     const words = q.split(/[^a-z0-9]+/).filter((w) => w.length > 1);
     const scored = docs.map((d) => {
-      const hay = [d.name, d.slug, d.summary, ...d.replaces, ...d.requires, ...d.depends]
+      const hay = [d.name, d.slug, d.summary, d.category ?? "", ...d.replaces, ...d.requires, ...d.depends]
         .join(" ")
         .toLowerCase();
       let score = 0;

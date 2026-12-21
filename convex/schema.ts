@@ -29,6 +29,7 @@ export default defineSchema({
     slug: v.string(),
     name: v.string(),
     kind: v.string(),
+    category: v.optional(v.string()),
     url: v.string(),
     summary: v.string(),
     ramMinGb: v.number(),

@@ -623,6 +623,28 @@ main {
 .chip.clickable:hover {
   background: rgba(110, 231, 183, 0.16);
 }
+.chip-on {
+  background: rgba(110, 231, 183, 0.24);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.cat-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 18px;
+}
+.cat-tag {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  border: 1px solid var(--accent-dim);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
 
 .role-input,
 .ask-row input,
@@ -734,6 +756,10 @@ main {
   margin: 0;
   color: var(--muted);
   font-size: 0.9rem;
+}
+.bucket-more {
+  margin-left: 0;
+  font-size: 0.8rem;
 }
 .msg {
   display: flex;
