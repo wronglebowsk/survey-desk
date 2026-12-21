@@ -460,3 +460,54 @@ describe("plan story", () => {
     );
   });
 });
+
+describe("plan gpu rule", () => {
+  const llm: CatalogEntry = {
+    slug: "llm",
+    name: "LLM",
+    kind: "service",
+    url: "https://example.test/llm",
+    summary: "A local LLM runtime.",
+    ramMinGb: 0.5,
+    diskGb: 4,
+    cores: 1,
+    gpu: "optional",
+    gpuNeeds: { purpose: "LLM inference", vendors: ["nvidia"], minVramGb: 8 },
+    depends: [],
+    requires: [],
+    replaces: ["a metered API bill"],
+    roleExamples: ["Local models for notes."],
+  };
+  const webui: CatalogEntry = {
+    slug: "webui",
+    name: "WebUI",
+    kind: "service",
+    url: "https://example.test/webui",
+    summary: "A chat UI for the local LLM.",
+    ramMinGb: 0.5,
+    diskGb: 4,
+    cores: 1,
+    gpu: "none",
+    depends: ["llm"],
+    requires: [],
+    replaces: [],
+    roleExamples: ["Chat in the browser."],
+  };
+  const plans = buildPlan(assess(survey({ gpu: { igpu: [{ description: "Intel(R) UHD Graphics 770", vendor: "intel" }], dgpu: [] } }), [llm, webui]));
+  const withNvidia = buildPlan(
+    assess(survey({ gpu: { dgpu: [{ description: "NVIDIA GeForce RTX 5070 Ti", vendor: "nvidia", vram_mb: 16303 }], igpu: [] } }), [llm, webui]),
+  );
+
+  test("a CPU-path GPU app and its dependents drop out of the plan", () => {
+    expect(plans.map((e) => e.slug)).toEqual([]);
+  });
+
+  test("with the right GPU the app and its dependent are back, provider first", () => {
+    expect(withNvidia.map((e) => e.slug)).toEqual(["llm", "webui"]);
+  });
+
+  test("an unmeasured GPU does not drop a GPU app from the plan", () => {
+    const v = assess(survey({ dropGroup: "gpu" }), [llm]);
+    expect(buildPlan(v).map((e) => e.slug)).toEqual(["llm"]);
+  });
+});

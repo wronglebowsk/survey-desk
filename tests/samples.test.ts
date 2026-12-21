@@ -3,7 +3,8 @@ import m1 from "../public/samples/m1-mini.json";
 import desktop from "../public/samples/desktop.json";
 import partial from "../public/samples/partial.json";
 import onelv from "../public/samples/258v.json";
-import { assess, describe as describeSpec, machine, unmeasured } from "../convex/lib/assess";
+import n100 from "../public/samples/n100.json";
+import { assess, buildPlan, describe as describeSpec, machine, unmeasured } from "../convex/lib/assess";
 import { CATALOG_SEED } from "../convex/catalogData";
 
 test("the macOS sample reads the Mac mini and fits the catalog", () => {
@@ -57,4 +58,14 @@ test("the partial sample lands every service in could-not-tell", () => {
   expect(v.unknown).toHaveLength(CATALOG_SEED.length);
   const ollama = v.unknown.find((e) => e.slug === "ollama");
   expect(ollama?.gpuAdvice).toEqual({ state: "unmeasured", text: "GPU not measured" });
+});
+
+test("the n100 gets no Ollama recommendation — its Intel iGPU cannot accelerate it", () => {
+  const v = assess(n100, CATALOG_SEED);
+  const plan = buildPlan(v).map((e) => e.slug);
+  expect(plan).not.toContain("ollama");
+  expect(plan).not.toContain("open-webui");
+  expect(plan).toContain("caddy");
+  const desktopPlan = buildPlan(assess(desktop, CATALOG_SEED)).map((e) => e.slug);
+  expect(desktopPlan).toContain("ollama");
 });

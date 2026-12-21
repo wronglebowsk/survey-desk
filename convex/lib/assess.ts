@@ -443,14 +443,36 @@ export function examples(
 /**
  * What to run first: dependency providers before consumers, then smallest
  * requirements first. Capped so the verdict stays a first step, not a migration.
+ *
+ * A GPU-optional app whose accelerated path is not available on this machine
+ * (its gpuAdvice says "cpu") is not a recommendation, and neither is anything
+ * that depends on it — those stay in the fits bucket with their note but drop
+ * out of the plan. An unmeasured GPU ("unmeasured") stays eligible: unknown is
+ * not a no.
  */
 export function buildPlan(verdict: Verdict, limit = 4): AssessedEntry[] {
-  const bySlug = new Map(verdict.fits.map((e) => [e.slug, e]));
-  const dependedOn = new Set<string>();
+  const blocked = new Set<string>();
   for (const e of verdict.fits) {
+    if (e.gpuNeeds && e.gpuAdvice?.state === "cpu") blocked.add(e.slug);
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const e of verdict.fits) {
+      if (blocked.has(e.slug)) continue;
+      if ((e.depends ?? []).some((d) => blocked.has(d))) {
+        blocked.add(e.slug);
+        changed = true;
+      }
+    }
+  }
+  const candidates = verdict.fits.filter((e) => !blocked.has(e.slug));
+  const bySlug = new Map(candidates.map((e) => [e.slug, e]));
+  const dependedOn = new Set<string>();
+  for (const e of candidates) {
     for (const d of e.depends ?? []) if (bySlug.has(d)) dependedOn.add(d);
   }
-  return [...verdict.fits]
+  return [...candidates]
     .sort((a, b) => {
       const da = dependedOn.has(a.slug) ? 0 : 1;
       const db = dependedOn.has(b.slug) ? 0 : 1;
