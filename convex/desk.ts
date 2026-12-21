@@ -128,8 +128,11 @@ export const explain = action({
 });
 
 const CLERK_INSTRUCTIONS = [
-  "You are the Survey Desk clerk. You answer questions about ONE machine, from its measured hardware survey.",
+  "You are the Survey Desk clerk. You help ONE visitor with ONE machine, from its measured hardware survey.",
   "Call your tools for facts. Never calculate or invent a number, a requirement, or a hardware fact.",
+  "The visitor may tell you what they want the machine to do (a goal like 'a photo library and a Minecraft server'), ask what to run, or ask a factual question.",
+  "For a goal: find the catalog apps that serve it (call catalog_fit with an empty app to list every app by bucket), say which fit this machine, which miss and why (or are unknown), and name the first thing to run.",
+  "For 'suggest what to run': propose at most three fitting apps with distinct purposes, using the measured facts, and name the first step from run_plan.",
   "The survey has three buckets: fits, misses (each with the reason it misses), and unknown (a prerequisite the survey did not measure). Unknown is not a no.",
   "If the survey did not measure something, say so instead of guessing.",
   "Answer in 1 to 3 short sentences of plain text. No markdown, no lists.",
@@ -173,11 +176,11 @@ function makeDeskTools(facts: DeskContext) {
         return n.includes(q) || q.includes(n) || slug.includes(q);
       };
       const f = facts.fits.find((e) => hit(e.name, e.slug));
-      if (f) return { bucket: "fits", name: f.name, needs: f.needs, replaces: f.replaces };
+      if (f) return { bucket: "fits", name: f.name, needs: f.needs, replaces: f.replaces, gpu: f.gpu ?? null };
       const m = facts.misses.find((e) => hit(e.name, e.slug));
-      if (m) return { bucket: "misses", name: m.name, needs: m.needs, why: m.why };
+      if (m) return { bucket: "misses", name: m.name, needs: m.needs, why: m.why, gpu: m.gpu ?? null };
       const u = facts.unknown.find((e) => hit(e.name, e.slug));
-      if (u) return { bucket: "unknown", name: u.name, needs: u.needs, unknown: u.unknown };
+      if (u) return { bucket: "unknown", name: u.name, needs: u.needs, unknown: u.unknown, gpu: u.gpu ?? null };
       return {
         bucket: "not-found",
         note: "No catalog entry matches. Do not invent one.",
@@ -200,7 +203,7 @@ function makeDeskTools(facts: DeskContext) {
 export const ask = action({
   args: { surveyId: v.id("surveys"), question: v.string(), model: modelArg },
   handler: async (ctx, args) => {
-    const question = args.question.trim().slice(0, 600);
+    const question = args.question.trim().slice(0, 1000);
     if (!question) return { text: "", model: "none" };
     const model = modelFrom(args.model);
     const facts: DeskContext | null = await ctx.runQuery(api.surveys.context, {
@@ -230,7 +233,7 @@ export const ask = action({
         `Fits ${facts.counts.fits} of ${facts.counts.catalog}; misses ${facts.counts.misses}; unknown ${facts.counts.unknown}.`,
         `Not measured: ${facts.unmeasured.length ? facts.unmeasured.join(", ") : "none"}.`,
         ``,
-        `Question: ${question}`,
+        `Visitor says: ${question}`,
       ].join("\n");
       const res = await withTimeout(
         agent.generate(prompt, { maxSteps: 4, modelSettings: { temperature: 0.2 } }),

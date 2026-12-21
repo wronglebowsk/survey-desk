@@ -115,8 +115,9 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
           What can this <span className="accent">machine</span> be?
         </h1>
         <p className="lede">
-          Give Survey Desk a machine's hardware survey. It tells you what the machine can run, what
-          misses by exactly how much, what nobody measured yet — and what to run first.
+          Give Survey Desk a machine's hardware survey. The readings come back instantly — what fits,
+          what misses by exactly how much, what nobody measured yet — and then you tell the desk what
+          you want this machine to do, or let it suggest from the readings.
         </p>
       </section>
 
@@ -244,10 +245,12 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
             service catalog in realtime. The numbers are code; every claim quotes the measurement.
           </li>
           <li>
-            <strong>Advise.</strong> Add a model — any OpenAI-compatible endpoint, your key in your
-            own browser — and a Mastra agent writes the plain-language verdict, drafts a role
-            sentence and answers follow-ups with tools over the same facts. Without one, the desk
-            drafts the paragraph in code from the measured facts and the buckets still stand.
+            <strong>Tell it what you want.</strong> The verdict lands you in the desk: say what this
+            machine should become — a photo library, a Minecraft server, a VPN you can reach home
+            from — or ask for suggestions from the readings. Add a model — any OpenAI-compatible
+            endpoint, your key in your own browser — and a Mastra agent wires your goal to the
+            catalog with tools over the same facts; without one the verdict, the suggestions and
+            the buckets below still stand.
           </li>
         </ol>
       </section>

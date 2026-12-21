@@ -7,11 +7,10 @@ import { Link } from "./router";
 import { hasModel, modelArg, type ModelPref } from "./model";
 import { errText, fmtDate } from "./types";
 
-const SUGGESTIONS = [
-  "What can it run?",
-  "What should I run first?",
-  "What was not measured?",
-];
+/** One-click asks that work for any survey — the first is the hardware suggestion. */
+const SUGGEST_PROMPT = "Suggest what I should run on this machine, based on what you measured.";
+
+const SUGGESTIONS = ["What can this machine be?", "What should I run first?", "What was not measured?"];
 
 /** Buckets show this many cards before a "Show all" toggle. */
 const BUCKET_LIMIT = 6;
@@ -38,6 +37,8 @@ export default function Verdict(props: {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  /** A message typed before a model was added — sent as soon as one is. */
+  const [pendingAsk, setPendingAsk] = useState<string | null>(null);
   const [redrafting, setRedrafting] = useState(false);
   const explained = useRef<Set<string>>(new Set());
   const [expanded, setExpanded] = useState({ fits: false, misses: false, unknown: false });
@@ -73,6 +74,15 @@ export default function Verdict(props: {
       .catch((e) => Sentry.captureException(e))
       .finally(() => setRedrafting(false));
   }, [verdict, props.pref, explain, surveyId]);
+
+  // A message typed before the model existed goes out the moment it is added.
+  useEffect(() => {
+    if (!hasModel(props.pref) || !pendingAsk || asking) return;
+    const text = pendingAsk;
+    setPendingAsk(null);
+    void onAsk(text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.pref, pendingAsk, asking]);
 
   if (verdict === undefined) {
     return (
@@ -116,7 +126,11 @@ export default function Verdict(props: {
     const text = q.trim();
     if (!text || asking) return;
     if (!hasModel(props.pref)) {
-      setChatError("Add a model first — Survey Desk does not ship one.");
+      // Keep the message and ask for a model; it sends as soon as one is saved.
+      setPendingAsk(text);
+      setQuestion("");
+      setChatError(null);
+      props.openModel();
       return;
     }
     setQuestion("");
@@ -179,6 +193,110 @@ export default function Verdict(props: {
         </div>
       </div>
 
+      <section className="card desk">
+        <div className="card-head">
+          <h2>Tell the desk what you want to do</h2>
+          <button className="link-btn" onClick={props.openModel}>
+            model: {modelLine}
+          </button>
+        </div>
+        <p className="lede small">
+          The survey is in. Say what this machine should become — a photo library, a Minecraft
+          server for the kids, a VPN you can reach home from — and the desk wires it to what it
+          measured. Or let it suggest from the readings below.
+        </p>
+
+        <div className="chat">
+          {(messages ?? []).length === 0 && !asking && (
+            <p className="muted small">
+              No conversation yet. The desk answers from the same measured facts and tools — a model
+              phrases the answer, it never invents a number.
+            </p>
+          )}
+          {(messages ?? []).map((m) => (
+            <div className={`msg ${m.role}`} key={m.id}>
+              <span className="msg-text">{m.text}</span>
+              {m.role === "assistant" && m.model && <span className="msg-model">{m.model}</span>}
+            </div>
+          ))}
+          {asking && <div className="msg assistant pending">Thinking…</div>}
+        </div>
+        {chatError && <div className="alert small">{chatError}</div>}
+
+        <form
+          className="ask-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onAsk(question);
+          }}
+        >
+          <input
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder="I want it to replace Google Photos and Dropbox, and run a Minecraft server for the kids…"
+            maxLength={1000}
+            disabled={asking}
+          />
+          <button className="btn" type="submit" disabled={asking || !question.trim()}>
+            Tell the desk
+          </button>
+        </form>
+
+        <div className="examples">
+          <button
+            className="chip clickable chip-primary"
+            onClick={() => void onAsk(SUGGEST_PROMPT)}
+            disabled={asking}
+          >
+            Suggest what to run
+          </button>
+          {SUGGESTIONS.map((s) => (
+            <button
+              key={s}
+              className="chip clickable"
+              onClick={() => void onAsk(s)}
+              disabled={asking}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+
+        {!modelReady && (
+          <div className="model-gate">
+            <p>
+              {pendingAsk
+                ? `Your message is held: “${pendingAsk.slice(0, 120)}”. Add a model and it sends straight away.`
+                : "Answers come from a model you add — any OpenAI-compatible endpoint; your key stays in this browser. The verdict below stands on its own without one."}
+            </p>
+            <button className="btn" onClick={props.openModel}>
+              Add a model
+            </button>
+          </div>
+        )}
+      </section>
+
+      {verdict.previous && (
+        <section className="card previous">
+          <div className="card-head">
+            <h2>Seen before</h2>
+            <span className="badge">
+              <Link to={`/s/${verdict.previous.id}`}>earlier survey</Link> ·{" "}
+              {fmtDate(verdict.previous.createdAt)}
+            </span>
+          </div>
+          {changes.length > 0 ? (
+            <ul className="changes">
+              {changes.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No measured change since the earlier survey of this machine.</p>
+          )}
+        </section>
+      )}
+
       <section className="card narrative">
         <div className="card-head">
           <h2>What this machine can be</h2>
@@ -202,26 +320,36 @@ export default function Verdict(props: {
         </p>
       </section>
 
-      {verdict.previous && (
-        <section className="card previous">
-          <div className="card-head">
-            <h2>Seen before</h2>
-            <span className="badge">
-              <Link to={`/s/${verdict.previous.id}`}>earlier survey</Link> ·{" "}
-              {fmtDate(verdict.previous.createdAt)}
-            </span>
-          </div>
-          {changes.length > 0 ? (
-            <ul className="changes">
-              {changes.map((c) => (
-                <li key={c}>{c}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No measured change since the earlier survey of this machine.</p>
-          )}
-        </section>
-      )}
+      <section className="card plan">
+        <h2>What to run first</h2>
+        {verdict.plan.length === 0 ? (
+          <p className="muted">
+            No catalog app fits on the readings this survey has
+            {verdict.unmeasured.length > 0
+              ? ` (not measured: ${verdict.unmeasured.join(", ")})`
+              : ""}.
+          </p>
+        ) : (
+          <ol className="plan-list">
+            {verdict.plan.map((p) => (
+              <li key={p.slug}>
+                <div className="plan-name">{p.name}</div>
+                <div className="app-needs">{p.needs}</div>
+                <div className="plan-notes">
+                  {p.replaces.length > 0 && <span>replaces {p.replaces.join(", ")}</span>}
+                  {p.requires.length > 0 && (
+                    <span className="warn">
+                      needs {p.requires.join(", ")} first — infrastructure the catalog does not
+                      ship
+                    </span>
+                  )}
+                  {p.depends.length > 0 && <span>depends on {p.depends.join(", ")}</span>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       <section className="buckets">
         <div className="bucket-col fits">
@@ -354,108 +482,6 @@ export default function Verdict(props: {
           {!dirty && savedRole && <span className="ok">Saved</span>}
           {roleMsg && !dirty && <span className="muted small">{roleMsg}</span>}
         </div>
-      </section>
-
-      <section className="card plan">
-        <h2>What to run first</h2>
-        {verdict.plan.length === 0 ? (
-          <p className="muted">
-            No catalog app fits on the readings this survey has
-            {verdict.unmeasured.length > 0
-              ? ` (not measured: ${verdict.unmeasured.join(", ")})`
-              : ""}.
-          </p>
-        ) : (
-          <ol className="plan-list">
-            {verdict.plan.map((p) => (
-              <li key={p.slug}>
-                <div className="plan-name">{p.name}</div>
-                <div className="app-needs">{p.needs}</div>
-                <div className="plan-notes">
-                  {p.replaces.length > 0 && <span>replaces {p.replaces.join(", ")}</span>}
-                  {p.requires.length > 0 && (
-                    <span className="warn">
-                      needs {p.requires.join(", ")} first — infrastructure the catalog does not
-                      ship
-                    </span>
-                  )}
-                  {p.depends.length > 0 && <span>depends on {p.depends.join(", ")}</span>}
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-
-      <section className="card desk">
-        <div className="card-head">
-          <h2>Ask the desk</h2>
-          <button className="link-btn" onClick={props.openModel}>
-            model: {modelLine}
-          </button>
-        </div>
-        {!modelReady ? (
-          <div className="model-gate">
-            <p>
-              A model is required to answer questions. Survey Desk does not ship one — add any
-              OpenAI-compatible endpoint; your key stays in this browser.
-            </p>
-            <button className="btn" onClick={props.openModel}>
-              Add a model
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="chat">
-              {(messages ?? []).length === 0 && (
-                <p className="muted small">
-                  Ask about this machine. The desk answers from the same measured facts and tools —
-                  a model phrases the answer, it never invents a number.
-                </p>
-              )}
-              {(messages ?? []).map((m) => (
-                <div className={`msg ${m.role}`} key={m.id}>
-                  <span className="msg-text">{m.text}</span>
-                  {m.role === "assistant" && m.model && (
-                    <span className="msg-model">{m.model}</span>
-                  )}
-                </div>
-              ))}
-              {asking && <div className="msg assistant pending">Thinking…</div>}
-            </div>
-            {chatError && <div className="alert small">{chatError}</div>}
-            <form
-              className="ask-row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void onAsk(question);
-              }}
-            >
-              <input
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Can it run Immich? What should I run first?"
-                maxLength={600}
-                disabled={asking}
-              />
-              <button className="btn" type="submit" disabled={asking || !question.trim()}>
-                Ask
-              </button>
-            </form>
-            <div className="examples">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  className="chip clickable"
-                  onClick={() => void onAsk(s)}
-                  disabled={asking}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </section>
 
       <p className="backline">

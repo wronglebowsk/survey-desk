@@ -780,6 +780,16 @@ main {
   font-size: 0.72rem;
   color: var(--accent);
 }
+.chip-primary {
+  background: rgba(110, 231, 183, 0.2);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.lede.small {
+  font-size: 0.95rem;
+  margin: 0 0 12px;
+}
 .msg {
   display: flex;
   flex-direction: column;
