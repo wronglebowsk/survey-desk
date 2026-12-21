@@ -49,3 +49,6 @@ Removed the "Seen before" returning-machine card and its previous-survey lookup.
 
 ### 2026-12-21 - de175b9
 Formatting pass on the "What to run first" notes: sentence case ("Replaces …", "Needs … first", "Depends on …") and slug values rendered as names (depends → catalog name e.g. Caddy; requires → PostgreSQL / MariaDB / Redis …). Catalog card meta labels capitalised and values resolved the same way.
+
+### 2026-12-21 - 0ac5206
+"What to run first" now tells a story per step instead of terse notes. `planStory` (convex/lib/assess.ts) composes a code-written paragraph from catalog text and measured facts only: the entry's role sentence, who leans on it ("Forgejo, Jellyfin and 5 more lean on it, so it goes in before them"), what infrastructure it wants underneath (PostgreSQL, Redis), what it depends on, what it replaces, and the GPU advice sentence ("Video transcoding on NVIDIA GeForce RTX 5070 Ti (15.9 GiB)" / "No NVIDIA / AMD / APPLE GPU for LLM inference — runs on CPU (has UHD Graphics)"). The measured needs line stays as small print; the story is also in the verdict query and desk context so the agent can quote it. 43 tests.
