@@ -8,8 +8,12 @@ import {
   describe,
   examples,
   machine,
+  orderStack,
   planStory,
   requirement,
+  stackBudget,
+  stackFits,
+  stackPlanText,
   unmeasured,
   unreadSections,
   type AssessedEntry,
@@ -202,6 +206,47 @@ export const setRole = mutation({
   },
 });
 
+/**
+ * Persist the services the visitor added to this machine's stack. Validated in
+ * the same order they arrive: an entry must fit the machine, and the running
+ * totals must stay inside the measured RAM, disk and cores. Refuses with the
+ * reason instead of storing an over-budget stack.
+ */
+export const setStack = mutation({
+  args: { id: v.id("surveys"), stack: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const survey = await ctx.db.get(args.id);
+    if (!survey) throw new ConvexError("That survey no longer exists.");
+    const entries = await entriesOf(ctx);
+    const v = assess(survey.raw, entries);
+    const spec = machine(survey.raw);
+    const fitBySlug = new Map(v.fits.map((e) => [e.slug, e]));
+    const wanted = [...new Set(args.stack.map((s) => s.trim()).filter(Boolean))];
+    const next: string[] = [];
+    for (const slug of wanted) {
+      const entry = fitBySlug.get(slug);
+      if (!entry) {
+        return {
+          ok: false as const,
+          error: `${slug} does not fit this machine.`,
+          stack: survey.stack ?? [],
+        };
+      }
+      const check = stackFits(spec, next.map((s) => fitBySlug.get(s)!), entry);
+      if (!check.ok) {
+        return {
+          ok: false as const,
+          error: `${entry.name}: ${check.reasons.join("; ")}`,
+          stack: survey.stack ?? [],
+        };
+      }
+      next.push(slug);
+    }
+    await ctx.db.patch(args.id, { stack: next });
+    return { ok: true as const, error: null, stack: next };
+  },
+});
+
 export const get = query({
   args: { id: v.id("surveys") },
   handler: async (ctx, args) => {
@@ -241,6 +286,16 @@ export const verdict = query({
     const plan = buildPlan(v);
     const ex = examples(v);
 
+    // The stack: everything the visitor added, checked against the same measured
+    // budget, ordered for install, plus the markdown hand-off plan.
+    const stackSlugs = [...new Set(survey.stack ?? [])];
+    const fitBySlug = new Map(v.fits.map((e) => [e.slug, e]));
+    const stackEntries = orderStack(
+      stackSlugs.map((s) => fitBySlug.get(s)).filter((e): e is AssessedEntry => Boolean(e)),
+    );
+    const budget = stackBudget(spec, stackEntries);
+    const agentPlan = stackEntries.length ? stackPlanText(survey.label ?? null, spec, stackEntries) : null;
+
     return {
       id: survey._id,
       label: survey.label ?? null,
@@ -267,6 +322,19 @@ export const verdict = query({
         why: e.why,
         story: planStory(e, v),
       })),
+      stack: stackEntries.map((e) => e.slug),
+      stackPlan: stackEntries.map((e) => ({
+        slug: e.slug,
+        name: e.name,
+        needs: requirement(e),
+        depends: e.depends,
+        requires: e.requires,
+        replaces: e.replaces,
+        gpu: e.gpuAdvice ?? null,
+        story: planStory(e, v),
+      })),
+      budget,
+      agentPlan,
       examples: ex,
       counts: {
         catalog: entries.length,

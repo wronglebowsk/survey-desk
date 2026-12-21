@@ -20,6 +20,7 @@ export default defineSchema({
     narrative: v.optional(v.string()),
     narrativeBy: v.optional(v.string()),
     role: v.optional(v.string()),
+    stack: v.optional(v.array(v.string())),
     createdAt: v.number(),
   })
     .index("by_machine", ["machineKey"])

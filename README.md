@@ -7,18 +7,20 @@ Built for [Build Break 2026](https://buildbreak.sh). Live at **https://surveydes
 ![Survey Desk home](docs/screenshots/home.png)
 
 A survey goes in. A verdict comes out: what the machine can run, what misses by
-exactly how much, what nobody measured yet, a role sentence it could have, and
-what to run first. Then you can ask it questions — and the answers come from the
-same measured facts, never from a guess.
+exactly how much, what nobody measured yet, and what to run first. Then you tell
+it what you want — or ask for suggestions — and the answers come from the same
+measured facts, never from a guess. Add services to the machine and the desk
+keeps a running RAM/disk/core budget, refuses what would run out, and hands you
+a markdown install plan for an agent.
 
 ## What it does
 
 | Step | What happens |
 |---|---|
-| **Survey** | Drop a `survey.json` (the file a survey stick writes, or the output of the one-line collector), paste JSON, or click one of five real surveys from my own fleet. |
+| **Survey** | Drop a `survey.json` (the file a survey stick writes, or the output of the one-line collector), paste JSON, or click one of the real fleet surveys. |
 | **Assess** | The verdict is computed in code against a 44-service catalog across 13 household categories, in realtime, from the survey's measured sections. |
 | **Explain** | Every survey gets a baseline verdict narrative assembled in code from the measured facts. Add a model (your own) and a Mastra agent redrafts it in plain prose. |
-| **Decide** | The owner edits and saves the role sentence — the why is theirs, the probe just drafts it. |
+| **Stack** | Add services to the machine — the desk keeps the running budget (RAM, disk, largest core ask), refuses an addition that would run out with the reason, and writes a markdown install plan (order, needs, dependencies, upstream links, budget) to hand to an agent. |
 | **Ask** | "Can it run Immich?" "What should I run first?" After you add a model, the Mastra clerk answers through tools over the same facts: `machine_facts`, `catalog_fit`, `run_plan`. |
 
 ### Three buckets, never two
@@ -162,7 +164,7 @@ convex/
   schema.ts        surveys, catalog, messages
   lib/assess.ts    assessment core (three buckets, units, evidence rules)
   lib/template.ts  baseline verdict narrative assembled in code from measured facts
-  surveys.ts       create/ingest (stores baseline narrative), verdict, context, setRole, setNarrative
+  surveys.ts       create/ingest (stores baseline narrative), verdict, context, setStack, setRole, setNarrative
   catalog.ts       list, seed (44 entries), lexical search ("Google Photos" → Immich)
   catalogData.ts   44 catalog entries (requirements, replaces, depends, requires)
   desk.ts          "use node": Mastra explain (redraft narrative) + ask (tools, timeouts); model required per request

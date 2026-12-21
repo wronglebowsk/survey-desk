@@ -551,3 +551,156 @@ export function planStory(entry: AssessedEntry, verdict: Verdict): string {
   }
   return parts.join(" ");
 }
+
+function fmtN(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
+/** Resource budget for a set of services added to one machine. */
+export type StackBudget = {
+  ramUsedGb: number;
+  ramAvailableGb: number | null;
+  ramUsableGb: number | null;
+  ramOver: boolean;
+  diskUsedGb: number;
+  diskAvailableGb: number | null;
+  diskOver: boolean;
+  coresLargest: number;
+  coresSum: number;
+  coresAvailable: number | null;
+  coresOver: boolean;
+  ok: boolean;
+};
+
+type ResourceNeed = Pick<CatalogEntry, "ramMinGb" | "diskGb" | "cores">;
+
+/**
+ * Sum the service asks against what the survey measured. RAM and disk add up
+ * (capacity for RAM, largest internal disk for disk); cores are shared, so the
+ * largest single ask is what has to fit. Unmeasured resources never read "over".
+ */
+export function stackBudget(spec: MachineSpec, entries: ResourceNeed[]): StackBudget {
+  const ramUsedGb = Math.round(entries.reduce((a, e) => a + e.ramMinGb, 0) * 100) / 100;
+  const diskUsedGb = Math.round(entries.reduce((a, e) => a + e.diskGb, 0) * 100) / 100;
+  const coresLargest = entries.reduce((a, e) => Math.max(a, e.cores), 0);
+  const coresSum = entries.reduce((a, e) => a + e.cores, 0);
+  const ramAvailableGb = spec.ramCapacityGib ?? spec.ramGib;
+  const diskAvailableGb = spec.diskGb;
+  const coresAvailable = spec.cores;
+  const ramOver = ramAvailableGb !== null && ramUsedGb > ramAvailableGb;
+  const diskOver = diskAvailableGb !== null && diskUsedGb > diskAvailableGb;
+  const coresOver = coresAvailable !== null && coresLargest > coresAvailable;
+  return {
+    ramUsedGb,
+    ramAvailableGb,
+    ramUsableGb: spec.ramGib,
+    ramOver,
+    diskUsedGb,
+    diskAvailableGb,
+    diskOver,
+    coresLargest,
+    coresSum,
+    coresAvailable,
+    coresOver,
+    ok: !ramOver && !diskOver && !coresOver,
+  };
+}
+
+/** Would adding `candidate` on top of `current` still fit the measured resources? */
+export function stackFits(
+  spec: MachineSpec,
+  current: ResourceNeed[],
+  candidate: ResourceNeed,
+): { ok: boolean; reasons: string[] } {
+  const b = stackBudget(spec, [...current, candidate]);
+  const reasons: string[] = [];
+  if (b.ramOver && b.ramAvailableGb !== null) {
+    reasons.push(
+      `RAM would reach ${fmtN(b.ramUsedGb)} GiB — this machine has ${fmtN(b.ramAvailableGb)} GiB fitted`,
+    );
+  }
+  if (b.diskOver && b.diskAvailableGb !== null) {
+    reasons.push(
+      `disk would reach ${fmtN(b.diskUsedGb)} GB — the largest disk here is ${fmtN(b.diskAvailableGb)} GB`,
+    );
+  }
+  if (b.coresOver && b.coresAvailable !== null) {
+    reasons.push(
+      `needs ${candidate.cores} core${candidate.cores === 1 ? "" : "s"} — this machine has ${b.coresAvailable}`,
+    );
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+
+/** Dependency providers first, then smallest requirements first — same order as "what to run first". */
+export function orderStack(entries: AssessedEntry[]): AssessedEntry[] {
+  const bySlug = new Map(entries.map((e) => [e.slug, e]));
+  const dependedOn = new Set<string>();
+  for (const e of entries) {
+    for (const d of e.depends ?? []) if (bySlug.has(d)) dependedOn.add(d);
+  }
+  return [...entries].sort((a, b) => {
+    const da = dependedOn.has(a.slug) ? 0 : 1;
+    const db = dependedOn.has(b.slug) ? 0 : 1;
+    if (da !== db) return da - db;
+    if (a.ramMinGb !== b.ramMinGb) return a.ramMinGb - b.ramMinGb;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/**
+ * The hand-off plan: a markdown brief an agent can follow to install this stack
+ * on this machine — dependency order, measured needs, requirements, upstream
+ * links and the summed budget. Every number comes from the survey and catalog.
+ */
+export function stackPlanText(label: string | null, spec: MachineSpec, stack: AssessedEntry[]): string {
+  const ordered = orderStack(stack);
+  const b = stackBudget(spec, ordered);
+  const nameOf = new Map<string, string>(ordered.map((e) => [e.slug, e.name]));
+  const lines: string[] = [];
+  lines.push(`# Survey Desk install plan — ${label ?? "this machine"}`);
+  lines.push("");
+  lines.push(`Machine: ${describe(spec)}`);
+  const ramAvail =
+    b.ramAvailableGb === null
+      ? `${fmtN(b.ramUsedGb)} GiB (machine RAM not measured)`
+      : `${fmtN(b.ramUsedGb)} of ${fmtN(b.ramAvailableGb)} GiB fitted` +
+        (b.ramUsableGb !== null && Math.abs(b.ramUsableGb - b.ramAvailableGb) >= 0.4
+          ? ` (${b.ramUsableGb.toFixed(1)} GiB usable)`
+          : "");
+  const diskAvail =
+    b.diskAvailableGb === null
+      ? `${fmtN(b.diskUsedGb)} GB (disk not measured)`
+      : `${fmtN(b.diskUsedGb)} of ${fmtN(b.diskAvailableGb)} GB`;
+  const coresAvail =
+    b.coresAvailable === null
+      ? `${b.coresLargest} (cores not measured)`
+      : `${b.coresLargest} of ${b.coresAvailable} (cores are shared)`;
+  lines.push(`Budget for this stack: RAM ${ramAvail} · disk ${diskAvail} · largest core ask ${coresAvail}`);
+  lines.push("");
+  lines.push("Install in this order:");
+  lines.push("");
+  ordered.forEach((e, i) => {
+    lines.push(`${i + 1}. ${e.name}`);
+    lines.push(`   needs: ${requirement(e)}`);
+    if (e.gpuAdvice?.text) lines.push(`   gpu: ${e.gpuAdvice.text}`);
+    if (e.replaces.length) lines.push(`   replaces: ${e.replaces.join(", ")}`);
+    if (e.depends.length) {
+      lines.push(`   depends on: ${e.depends.map((d) => nameOf.get(d) ?? prettySlug(d)).join(", ")}`);
+    }
+    if (e.requires.length) {
+      lines.push(
+        `   requires: ${e.requires.map(prettySlug).join(", ")} — infrastructure the catalog does not ship; provide it before this step`,
+      );
+    }
+    if (e.upgrade) lines.push(`   upgrade: ${e.upgrade}`);
+    lines.push(`   upstream: ${e.url}`);
+    lines.push("");
+  });
+  lines.push("Notes for the agent:");
+  lines.push('- Run the steps in this order; a step\'s "depends on" must be up before that step starts.');
+  lines.push('- "requires" is infrastructure the catalog does not ship (databases, caches) — arrange it first.');
+  lines.push('- "needs" is the catalog\'s measured requirement; the Budget line sums the whole stack.');
+  lines.push("- Every number here comes from the machine's survey and the Survey Desk catalog.");
+  return lines.join("\n") + "\n";
+}

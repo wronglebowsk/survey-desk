@@ -15,6 +15,37 @@ const SUGGESTIONS = ["What can this machine be?", "What should I run first?", "W
 /** Buckets show this many cards before a "Show all" toggle. */
 const BUCKET_LIMIT = 6;
 
+function fmt(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
+function Meter(props: {
+  label: string;
+  used: number;
+  available: number | null;
+  unit: string;
+  over: boolean;
+  extra?: string;
+}) {
+  const pct = props.available && props.available > 0 ? Math.min(100, (props.used / props.available) * 100) : 0;
+  return (
+    <div className={`meter ${props.over ? "over" : ""}`}>
+      <div className="meter-head">
+        <span className="meter-label">{props.label}</span>
+        <span className="meter-value">
+          {props.available === null
+            ? `${fmt(props.used)} ${props.unit} · not measured`
+            : `${fmt(props.used)} / ${fmt(props.available)} ${props.unit}${props.over ? " — over" : ""}`}
+        </span>
+      </div>
+      <div className="meter-track">
+        <div className="meter-fill" style={{ width: `${pct}%` }} />
+      </div>
+      {props.extra && <div className="meter-extra">{props.extra}</div>}
+    </div>
+  );
+}
+
 export default function Verdict(props: {
   id: string;
   pref: ModelPref | null;
@@ -23,13 +54,12 @@ export default function Verdict(props: {
   const surveyId = props.id as Id<"surveys">;
   const verdict = useQuery(api.surveys.verdict, { id: surveyId });
   const messages = useQuery(api.chat.list, { surveyId });
-  const setRole = useMutation(api.surveys.setRole);
+  const setStack = useMutation(api.surveys.setStack);
   const ask = useAction(api.desk.ask);
   const explain = useAction(api.desk.explain);
 
-  const [roleDraft, setRoleDraft] = useState<string | null>(null);
-  const [roleSaving, setRoleSaving] = useState(false);
-  const [roleMsg, setRoleMsg] = useState<string | null>(null);
+  const [stackError, setStackError] = useState<string | null>(null);
+  const [copiedPlan, setCopiedPlan] = useState(false);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -50,12 +80,6 @@ export default function Verdict(props: {
       unknown: verdict.counts.unknown,
     });
   }, [verdict]);
-
-  useEffect(() => {
-    if (verdict && roleDraft === null) {
-      setRoleDraft(verdict.role ?? verdict.examples[0]?.sentence ?? "");
-    }
-  }, [verdict, roleDraft]);
 
   // When a model is added, redraft the baseline verdict narrative with it (once).
   useEffect(() => {
@@ -100,24 +124,6 @@ export default function Verdict(props: {
     );
   }
 
-  const draft = roleDraft ?? "";
-  const savedRole = (verdict.role ?? "").trim();
-  const dirty = draft.trim() !== savedRole;
-
-  async function onSaveRole() {
-    setRoleSaving(true);
-    setRoleMsg(null);
-    try {
-      await setRole({ id: surveyId, role: draft });
-      setRoleMsg("Role saved.");
-    } catch (e) {
-      Sentry.captureException(e);
-      setRoleMsg(errText(e));
-    } finally {
-      setRoleSaving(false);
-    }
-  }
-
   async function onAsk(q: string) {
     const text = q.trim();
     if (!text || asking) return;
@@ -139,6 +145,74 @@ export default function Verdict(props: {
       setChatError(errText(e));
     } finally {
       setAsking(false);
+    }
+  }
+
+  const stack = (verdict.stack ?? []) as string[];
+  const stackSet = new Set(stack);
+  const fitBySlug = new Map(verdict.fits.map((e) => [e.slug, e] as const));
+  const stackPlan = verdict.stackPlan ?? [];
+  const budget = verdict.budget;
+  const agentPlan: string | null = verdict.agentPlan ?? null;
+
+  function closure(slugs: string[]): string[] {
+    const next = [...stack];
+    const queue = [...slugs];
+    while (queue.length) {
+      const s0 = queue.shift() as string;
+      if (next.includes(s0)) continue;
+      const e = fitBySlug.get(s0);
+      if (!e) continue;
+      next.push(s0);
+      for (const d of e.depends ?? []) if (fitBySlug.has(d) && !next.includes(d)) queue.push(d);
+    }
+    return next;
+  }
+
+  async function onAddMany(slugs: string[]) {
+    setStackError(null);
+    const next = closure(slugs);
+    if (next.length === stack.length) return;
+    try {
+      const res = await setStack({ id: surveyId, stack: next });
+      if (!res.ok) setStackError(res.error ?? "That would not fit on this machine.");
+    } catch (e) {
+      Sentry.captureException(e);
+      setStackError(errText(e));
+    }
+  }
+
+  async function onRemove(slug: string) {
+    setStackError(null);
+    const dependents = stackPlan
+      .filter((p) => p.slug !== slug && (p.depends ?? []).includes(slug))
+      .map((p) => p.name);
+    const name = fitBySlug.get(slug)?.name ?? slug;
+    if (dependents.length > 0) {
+      setStackError(
+        `${dependents.join(" and ")} depend${dependents.length === 1 ? "s" : ""} on ${name} — remove ${
+          dependents.length === 1 ? "it" : "them"
+        } first.`,
+      );
+      return;
+    }
+    try {
+      const res = await setStack({ id: surveyId, stack: stack.filter((x) => x !== slug) });
+      if (!res.ok) setStackError(res.error ?? "Could not update the stack.");
+    } catch (e) {
+      Sentry.captureException(e);
+      setStackError(errText(e));
+    }
+  }
+
+  async function copyPlan() {
+    if (!agentPlan) return;
+    try {
+      await navigator.clipboard.writeText(agentPlan);
+      setCopiedPlan(true);
+      setTimeout(() => setCopiedPlan(false), 1600);
+    } catch {
+      setStackError("Clipboard is blocked — select the plan text and copy it by hand.");
     }
   }
 
@@ -283,6 +357,102 @@ export default function Verdict(props: {
         </p>
       </section>
 
+      <section className="card stack">
+        <div className="card-head">
+          <h2>This machine's stack</h2>
+          <span className="badge">
+            {stack.length === 0
+              ? "nothing added yet"
+              : `${stack.length} service${stack.length === 1 ? "" : "s"}`}
+          </span>
+        </div>
+        {stack.length === 0 ? (
+          <>
+            <p className="lede small">
+              A machine can do more than one job. Add services from “What to run first” or the Fits
+              list below — the desk keeps a running budget and tells you when this machine would run
+              out.
+            </p>
+            {verdict.plan.length > 0 && (
+              <button className="btn" onClick={() => void onAddMany(verdict.plan.map((x) => x.slug))}>
+                Add the suggested plan
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="meters">
+              <Meter
+                label="RAM"
+                used={budget.ramUsedGb}
+                available={budget.ramAvailableGb}
+                unit="GiB"
+                over={budget.ramOver}
+                extra={
+                  budget.ramUsableGb !== null &&
+                  budget.ramAvailableGb !== null &&
+                  Math.abs(budget.ramUsableGb - budget.ramAvailableGb) >= 0.4
+                    ? `${budget.ramUsableGb.toFixed(1)} GiB usable after the OS`
+                    : undefined
+                }
+              />
+              <Meter
+                label="Disk"
+                used={budget.diskUsedGb}
+                available={budget.diskAvailableGb}
+                unit="GB"
+                over={budget.diskOver}
+              />
+              <Meter
+                label="Cores"
+                used={budget.coresLargest}
+                available={budget.coresAvailable}
+                unit="cores"
+                over={budget.coresOver}
+                extra="largest single ask — the services share cores"
+              />
+            </div>
+            <ul className="stack-list">
+              {stackPlan.map((x) => (
+                <li key={x.slug}>
+                  <div className="stack-row">
+                    <div>
+                      <span className="stack-name">{x.name}</span>{" "}
+                      <span className="app-needs">{x.needs}</span>
+                    </div>
+                    <button className="link-btn" onClick={() => void onRemove(x.slug)}>
+                      Remove
+                    </button>
+                  </div>
+                  {x.gpu && <div className={`gpu-note ${x.gpu.state}`}>{x.gpu.text}</div>}
+                  {x.requires.length > 0 && (
+                    <div className="stack-requires">
+                      Needs {x.requires.join(", ")} underneath — not shipped by the catalog
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {stackError && <div className="alert small">{stackError}</div>}
+        {agentPlan && (
+          <div className="agent-plan">
+            <div className="card-head">
+              <h2>Hand this plan to your agent</h2>
+              <button className="btn" onClick={() => void copyPlan()}>
+                {copiedPlan ? "Copied" : "Copy plan"}
+              </button>
+            </div>
+            <p className="muted small">
+              A markdown brief for an agent on this machine: install order, measured needs,
+              dependencies, upstream links and the summed budget.
+            </p>
+            <pre className="plan-text">{agentPlan}</pre>
+          </div>
+        )}
+      </section>
+
       <section className="card plan">
         <h2>What to run first</h2>
         {verdict.plan.length === 0 ? (
@@ -299,6 +469,15 @@ export default function Verdict(props: {
                 <div className="plan-name">{p.name}</div>
                 {p.story && <p className="plan-story">{p.story}</p>}
                 <div className="app-needs">{p.needs}</div>
+                <div className="plan-actions">
+                  {stackSet.has(p.slug) ? (
+                    <span className="badge">in stack ✓</span>
+                  ) : (
+                    <button className="link-btn" onClick={() => void onAddMany([p.slug])}>
+                      + Add to stack
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ol>
@@ -328,6 +507,15 @@ export default function Verdict(props: {
                   ))}
                 </div>
               )}
+              <div className="app-actions">
+                {stackSet.has(e.slug) ? (
+                  <span className="badge">in stack ✓</span>
+                ) : (
+                  <button className="link-btn" onClick={() => void onAddMany([e.slug])}>
+                    + Add to stack
+                  </button>
+                )}
+              </div>
             </article>
           ))}
           {verdict.fits.length > BUCKET_LIMIT && (
@@ -402,39 +590,6 @@ export default function Verdict(props: {
               {expanded.unknown ? "Show fewer" : `Show all ${verdict.unknown.length}`}
             </button>
           )}
-        </div>
-      </section>
-
-      <section className="card role">
-        <div className="card-head">
-          <h2>A role it could have</h2>
-          <span className="badge">you decide the why — the probe drafts</span>
-        </div>
-        <input
-          className="role-input"
-          value={draft}
-          onChange={(e) => setRoleDraft(e.target.value)}
-          placeholder="e.g. DNS for the whole house; if this is down nothing resolves, so uptime is the whole job."
-          maxLength={400}
-        />
-        <div className="examples">
-          {verdict.examples.map((x) => (
-            <button
-              key={x.sentence}
-              className="chip clickable"
-              onClick={() => setRoleDraft(x.sentence)}
-              title={`example for ${x.name}`}
-            >
-              {x.sentence}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          <button className="btn" disabled={!dirty || roleSaving} onClick={() => void onSaveRole()}>
-            {roleSaving ? "Saving…" : "Save this role"}
-          </button>
-          {!dirty && savedRole && <span className="ok">Saved</span>}
-          {roleMsg && !dirty && <span className="muted small">{roleMsg}</span>}
         </div>
       </section>
 

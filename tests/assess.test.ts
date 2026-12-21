@@ -10,6 +10,9 @@ import {
   machine,
   planStory,
   requirement,
+  stackBudget,
+  stackFits,
+  stackPlanText,
   unmeasured,
   unreadSections,
   type CatalogEntry,
@@ -509,5 +512,53 @@ describe("plan gpu rule", () => {
   test("an unmeasured GPU does not drop a GPU app from the plan", () => {
     const v = assess(survey({ dropGroup: "gpu" }), [llm]);
     expect(buildPlan(v).map((e) => e.slug)).toEqual(["llm"]);
+  });
+});
+
+describe("stack budget and agent plan", () => {
+  const spec = machine(survey({ ramBytes: 8 * GIB, physBytes: 8 * GIB, cores: 4, devices: BIG_DISK, gpu: IGPU }));
+  const a = { ramMinGb: 2, diskGb: 20, cores: 2 };
+  const b = { ramMinGb: 4, diskGb: 50, cores: 1 };
+  const c = { ramMinGb: 4, diskGb: 40, cores: 4 };
+
+  test("sums RAM and disk, takes the largest core ask", () => {
+    const bud = stackBudget(spec, [a, b]);
+    expect(bud.ramUsedGb).toBe(6);
+    expect(bud.diskUsedGb).toBe(70);
+    expect(bud.coresLargest).toBe(2);
+    expect(bud.ramAvailableGb).toBe(8);
+    expect(bud.ok).toBe(true);
+  });
+
+  test("runs out when RAM or disk would be exceeded, and says by how much", () => {
+    const over = stackBudget(spec, [a, b, c]);
+    expect(over.ramOver).toBe(true);
+    expect(over.diskOver).toBe(true);
+    expect(over.ok).toBe(false);
+    const fit = stackFits(spec, [a, b], c);
+    expect(fit.ok).toBe(false);
+    expect(fit.reasons[0]).toBe("RAM would reach 10 GiB — this machine has 8 GiB fitted");
+    expect(fit.reasons[1]).toBe("disk would reach 110 GB — the largest disk here is 100 GB");
+  });
+
+  test("the agent plan orders by dependency, sums the budget and names every need", () => {
+    const s = survey({ ramBytes: 32 * GIB, physBytes: 32 * GIB, cores: 8, devices: BIG_DISK, gpu: IGPU });
+    const v = assess(s, CATALOG);
+    const stack = v.fits.filter((e) => ["proxy", "photos"].includes(e.slug));
+    const text = stackPlanText("test box", machine(s), stack);
+    expect(text).toContain("# Survey Desk install plan — test box");
+    expect(text).toContain("Machine: RAM 32.0 GiB usable · disk 100 GB · 8 cores · GPU test igpu");
+    expect(text).toContain(
+      "Budget for this stack: RAM 4.25 of 32 GiB fitted · disk 52 of 100 GB · largest core ask 2 of 8 (cores are shared)",
+    );
+    expect(text).toContain("1. Proxy");
+    expect(text).toContain("   needs: RAM 0.25 GiB · disk 2 GB · 1 core");
+    expect(text).toContain("   upstream: https://example.test/proxy");
+    expect(text).toContain("2. Photos");
+    expect(text).toContain("   depends on: Proxy");
+    expect(text).toContain("   requires: PostgreSQL, Redis — infrastructure the catalog does not ship; provide it before this step");
+    expect(text).toContain("   replaces: Google Photos");
+    expect(text).toContain("Notes for the agent:");
+    expect(text.indexOf("1. Proxy")).toBeLessThan(text.indexOf("2. Photos"));
   });
 });

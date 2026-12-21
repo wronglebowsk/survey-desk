@@ -119,3 +119,35 @@ test("catalog search finds an app by what it replaces", async () => {
   const hits = await t.query(api.catalog.search, { q: "Google Photos" });
   expect(hits[0].slug).toBe("immich");
 });
+
+test("setStack stores the validated stack, budgets it, and refuses over-budget additions", async () => {
+  const t = convexTest(schema, modules);
+  await t.mutation(api.catalog.seed, {});
+  const created = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
+
+  const ok = await t.mutation(api.surveys.setStack, { id: created.id, stack: ["caddy"] });
+  expect(ok.ok).toBe(true);
+  const v = await t.query(api.surveys.verdict, { id: created.id });
+  expect(v!.stack).toEqual(["caddy"]);
+  expect(v!.agentPlan).toContain("# Survey Desk install plan");
+  expect(v!.budget.ramUsedGb).toBe(0.25);
+
+  // a catalog app that does not fit this tiny box is refused
+  const notFit = await t.mutation(api.surveys.setStack, { id: created.id, stack: ["caddy", "ollama"] });
+  expect(notFit.ok).toBe(false);
+
+  // fitting entries, accumulated until the measured RAM would run out
+  const seedBySlug = new Map(CATALOG_SEED.map((e) => [e.slug, e]));
+  const acc: string[] = [];
+  let ram = 0;
+  for (const f of v!.fits) {
+    acc.push(f.slug);
+    ram += seedBySlug.get(f.slug)?.ramMinGb ?? 0;
+    if (ram > 2.8) break;
+  }
+  const over = await t.mutation(api.surveys.setStack, { id: created.id, stack: acc });
+  expect(over.ok).toBe(false);
+  expect(over.error).toContain("RAM would reach");
+  const still = await t.query(api.surveys.verdict, { id: created.id });
+  expect(still!.stack).toEqual(["caddy"]);
+});

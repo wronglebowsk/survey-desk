@@ -1051,3 +1051,132 @@ main {
     display: none;
   }
 }
+
+.meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 14px;
+}
+.meter {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.meter.over {
+  border-color: #f87171;
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+.meter-label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.meter-value {
+  color: var(--text);
+}
+.meter.over .meter-value {
+  color: #fca5a5;
+}
+.meter-track {
+  height: 6px;
+  margin: 8px 0 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+.meter.over .meter-fill {
+  background: #f87171;
+}
+.meter-extra {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.stack-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  counter-reset: stackstep;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stack-list li {
+  counter-increment: stackstep;
+  position: relative;
+}
+.stack-list li::before {
+  content: counter(stackstep);
+  position: absolute;
+  left: 10px;
+  top: 9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #07120e;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stack-list li {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px 9px 40px;
+}
+.stack-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.stack-name {
+  font-weight: 650;
+}
+.stack-requires {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.agent-plan {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.plan-text {
+  margin: 8px 0 0;
+  padding: 12px;
+  max-height: 340px;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: #dbe7f3;
+  white-space: pre;
+}
+.plan-actions {
+  margin-top: 6px;
+}
+.app-actions {
+  margin-top: 8px;
+}
