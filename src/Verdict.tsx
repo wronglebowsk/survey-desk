@@ -15,6 +15,21 @@ const SUGGESTIONS = ["What can this machine be?", "What should I run first?", "W
 /** Buckets show this many cards before a "Show all" toggle. */
 const BUCKET_LIMIT = 6;
 
+/** Display names for infrastructure slugs the catalog does not ship itself. */
+const INFRA_NAMES: Record<string, string> = {
+  postgres: "PostgreSQL",
+  mariadb: "MariaDB",
+  mysql: "MySQL",
+  redis: "Redis",
+  sqlite: "SQLite",
+};
+
+function prettySlug(slug: string): string {
+  const key = slug.toLowerCase();
+  if (INFRA_NAMES[key]) return INFRA_NAMES[key];
+  return slug.charAt(0).toUpperCase() + slug.slice(1);
+}
+
 export default function Verdict(props: {
   id: string;
   pref: ModelPref | null;
@@ -146,6 +161,10 @@ export default function Verdict(props: {
   const modelLine = hasModel(props.pref) ? props.pref.model.trim() : "no model yet";
   const narrativeBy = verdict.narrativeBy ?? null;
   const narrativeIsTemplate = !narrativeBy || narrativeBy === "template";
+  const nameBySlug = new Map<string, string>();
+  for (const e of [...verdict.fits, ...verdict.misses, ...verdict.unknown]) {
+    nameBySlug.set(e.slug, e.name);
+  }
 
   return (
     <div className="page verdict">
@@ -299,14 +318,18 @@ export default function Verdict(props: {
                 <div className="plan-name">{p.name}</div>
                 <div className="app-needs">{p.needs}</div>
                 <div className="plan-notes">
-                  {p.replaces.length > 0 && <span>replaces {p.replaces.join(", ")}</span>}
+                  {p.replaces.length > 0 && <span>Replaces {p.replaces.join(", ")}</span>}
                   {p.requires.length > 0 && (
                     <span className="warn">
-                      needs {p.requires.join(", ")} first — infrastructure the catalog does not
-                      ship
+                      Needs {p.requires.map(prettySlug).join(", ")} first — infrastructure the
+                      catalog does not ship
                     </span>
                   )}
-                  {p.depends.length > 0 && <span>depends on {p.depends.join(", ")}</span>}
+                  {p.depends.length > 0 && (
+                    <span>
+                      Depends on {p.depends.map((d) => nameBySlug.get(d) ?? prettySlug(d)).join(", ")}
+                    </span>
+                  )}
                 </div>
               </li>
             ))}

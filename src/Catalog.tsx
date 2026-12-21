@@ -38,12 +38,26 @@ function needs(e: Entry): string {
   return bits.join(" · ");
 }
 
+function prettySlug(slug: string): string {
+  const names: Record<string, string> = {
+    postgres: "PostgreSQL",
+    mariadb: "MariaDB",
+    mysql: "MySQL",
+    redis: "Redis",
+    sqlite: "SQLite",
+  };
+  const key = slug.toLowerCase();
+  if (names[key]) return names[key];
+  return slug.charAt(0).toUpperCase() + slug.slice(1);
+}
+
 export default function Catalog() {
   const entries = useQuery(api.catalog.list);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string>("all");
 
   const all = (entries ?? []) as Entry[];
+  const nameBySlug = useMemo(() => new Map(all.map((e) => [e.slug, e.name])), [all]);
   const categories = useMemo(
     () => Array.from(new Set(all.map((e) => e.category).filter(Boolean))).sort() as string[],
     [all],
@@ -136,19 +150,19 @@ export default function Catalog() {
             <dl className="meta">
               {e.depends.length > 0 && (
                 <>
-                  <dt>depends on</dt>
-                  <dd>{e.depends.join(", ")}</dd>
+                  <dt>Depends on</dt>
+                  <dd>{e.depends.map((d) => nameBySlug.get(d) ?? prettySlug(d)).join(", ")}</dd>
                 </>
               )}
               {e.requires.length > 0 && (
                 <>
-                  <dt>requires</dt>
-                  <dd>{e.requires.join(", ")}</dd>
+                  <dt>Requires</dt>
+                  <dd>{e.requires.map(prettySlug).join(", ")}</dd>
                 </>
               )}
               {e.roleExamples.length > 0 && (
                 <>
-                  <dt>role example</dt>
+                  <dt>Role example</dt>
                   <dd className="example">“{e.roleExamples[0]}”</dd>
                 </>
               )}
