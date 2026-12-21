@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "collector": "denstead-survey/0.1",
+  "generated_at": "2026-12-21T03:21:45+00:00",
+  "kernel": "7.3.9-070309-generic",
+  "identity": {
+    "vendor": "SAMSUNG ELECTRONICS CO., LTD.",
+    "product": "960QHA",
+    "version": "P17ALY",
+    "chassis": "31"
+  },
+  "compute": {
+    "cpu": {
+      "model": "Intel(R) Core(TM) Ultra 7 258V",
+      "cores": 8,
+      "threads": 8,
+      "virt": [
+        "vmx"
+      ]
+    },
+    "memory": {
+      "total_bytes": 32588779520,
+      "physical_bytes": null
+    }
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "sda",
+        "path": "/dev/sda",
+        "model": "Game Drive",
+        "serial": "323232364830343030343935",
+        "size_bytes": 500107862016,
+        "rotational": false,
+        "transport": "usb",
+        "partitions": [
+          {
+            "name": "sda1",
+            "size_bytes": 500106788864,
+            "fstype": "exfat",
+            "label": "AI_STORAGE",
+            "mountpoints": [
+              "/run/media/paul/AI_STORAGE"
+            ]
+          }
+        ],
+        "smart": {
+          "available": false
+        }
+      },
+      {
+        "name": "sdb",
+        "path": "/dev/sdb",
+        "model": "USB DISK",
+        "serial": "35153002",
+        "size_bytes": 251658240000,
+        "rotational": true,
+        "transport": "usb",
+        "partitions": [
+          {
+            "name": "sdb1",
+            "size_bytes": 251657060352,
+            "fstype": "exfat",
+            "label": "LLM",
+            "mountpoints": [
+              "/run/media/paul/LLM"
+            ]
+          }
+        ],
+        "smart": {
+          "available": false
+        }
+      },
+      {
+        "name": "zram0",
+        "path": "/dev/zram0",
+        "model": null,
+        "serial": null,
+        "size_bytes": 4294967296,
+        "rotational": false,
+        "transport": null,
+        "partitions": [],
+        "smart": {
+          "available": false
+        }
+      },
+      {
+        "name": "nvme0n1",
+        "path": "/dev/nvme0n1",
+        "model": "SAMSUNG MZVL81T0HELB-00BKS",
+        "serial": "S7MYNA0YC02474",
+        "size_bytes": 1024209543168,
+        "rotational": false,
+        "transport": "nvme",
+        "partitions": [
+          {
+            "name": "nvme0n1p1",
+            "size_bytes": 838860800,
+            "fstype": "vfat",
+            "label": "\u4645\u2049\u7953\u7473\u6d65",
+            "mountpoints": [
+              "/boot/efi"
+            ]
+          },
+          {
+            "name": "nvme0n1p2",
+            "size_bytes": 16777216,
+            "fstype": null,
+            "label": "Microsoft reserved partition",
+            "mountpoints": []
+          },
+          {
+            "name": "nvme0n1p3",
+            "size_bytes": 509422338048,
+            "fstype": "ntfs",
+            "label": "Basic data partition",
+            "mountpoints": []
+          },
+          {
+            "name": "nvme0n1p4",
+            "size_bytes": 970981376,
+            "fstype": "ntfs",
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "nvme0n1p5",
+            "size_bytes": 25632440320,
+            "fstype": "ntfs",
+            "label": "\u6552\u6f63\u6576\u7972\u4420\u7461a",
+            "mountpoints": []
+          },
+          {
+            "name": "nvme0n1p6",
+            "size_bytes": 1073741824,
+            "fstype": "vfat",
+            "label": "SAMSUNG_REC",
+            "mountpoints": []
+          },
+          {
+            "name": "nvme0n1p7",
+            "size_bytes": 486253002752,
+            "fstype": "ext4",
+            "label": null,
+            "mountpoints": [
+              "/"
+            ]
+          }
+        ],
+        "smart": {
+          "available": false
+        }
+      }
+    ]
+  },
+  "network": {
+    "interfaces": [
+      {
+        "name": "wlo1",
+        "mac": "4c:a9:54:2d:bc:25",
+        "state": "UP",
+        "driver": "iwlwifi",
+        "pci": "0000:00:14.3",
+        "wireless": true,
+        "speed": null,
+        "ipv4": [
+          "192.168.1.213"
+        ]
+      },
+      {
+        "name": "tailscale0",
+        "mac": null,
+        "state": "UNKNOWN",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "100.125.204.115"
+        ]
+      },
+      {
+        "name": "docker0",
+        "mac": "d2:c4:6e:58:ea:e7",
+        "state": "DOWN",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "172.17.0.1"
+        ]
+      }
+    ],
+    "hostname": "258v"
+  },
+  "gpu": {
+    "igpu": [
+      {
+        "description": "Intel Corporation Lunar Lake [Intel Arc Graphics 130V / 140V]",
+        "pci_id": "8086:64a0",
+        "vendor": "intel"
+      }
+    ],
+    "dgpu": [],
+    "driver_hint": "i915; QSV generation to be refined in the plan conversation"
+  },
+  "firmware": {
+    "mode": "uefi",
+    "secure_boot": true,
+    "tpm": "2.0"
+  },
+  "sensors": {
+    "temps_c": {},
+    "fans_rpm": {}
+  },
+  "errors": []
+}

@@ -1,0 +1,318 @@
+import { describe, expect, test } from "vitest";
+import {
+  GIB,
+  GB,
+  assess,
+  buildPlan,
+  describe as describeSpec,
+  examples,
+  machine,
+  requirement,
+  unmeasured,
+  unreadSections,
+  type CatalogEntry,
+} from "../convex/lib/assess";
+import { templateAnswer, templateNarrative, type DeskContext } from "../convex/lib/template";
+
+const CATALOG: CatalogEntry[] = [
+  {
+    slug: "proxy",
+    name: "Proxy",
+    kind: "service",
+    url: "https://example.test/proxy",
+    summary: "A reverse proxy.",
+    ramMinGb: 0.25,
+    diskGb: 2,
+    cores: 1,
+    gpu: "none",
+    depends: [],
+    requires: [],
+    replaces: ["a paid tunnel"],
+    roleExamples: ["One front door for the web apps on this box."],
+  },
+  {
+    slug: "tiny",
+    name: "Tiny",
+    kind: "service",
+    url: "https://example.test/tiny",
+    summary: "A tiny service.",
+    ramMinGb: 0.5,
+    diskGb: 4,
+    cores: 1,
+    gpu: "none",
+    depends: [],
+    requires: [],
+    replaces: ["a DNS subscription"],
+    roleExamples: ["DNS for the whole house."],
+  },
+  {
+    slug: "photos",
+    name: "Photos",
+    kind: "service",
+    url: "https://example.test/photos",
+    summary: "A photo library.",
+    ramMinGb: 4,
+    diskGb: 50,
+    cores: 2,
+    gpu: "optional",
+    depends: ["proxy"],
+    requires: ["postgres", "redis"],
+    replaces: ["Google Photos"],
+    roleExamples: ["Photo library for the family phones."],
+  },
+  {
+    slug: "gpubox",
+    name: "GpuBox",
+    kind: "service",
+    url: "https://example.test/gpu",
+    summary: "Needs a GPU.",
+    ramMinGb: 1,
+    diskGb: 10,
+    cores: 1,
+    gpu: "required",
+    depends: [],
+    requires: [],
+    replaces: [],
+    roleExamples: [],
+  },
+];
+
+function survey(opts: {
+  ramBytes?: number | null;
+  physBytes?: number | null;
+  cores?: number | null;
+  devices?: Array<Record<string, unknown>>;
+  storageNote?: string;
+  gpu?: Record<string, unknown>;
+  dropGroup?: "compute" | "storage" | "gpu" | "firmware" | "network";
+  errors?: Array<{ section: string; error: string }>;
+}) {
+  const s: Record<string, any> = {
+    schema_version: 1,
+    identity: { product: "Test Box" },
+    compute: {
+      cpu: { model: "Test CPU", cores: opts.cores === undefined ? 4 : opts.cores, threads: 8, virt: [] },
+      memory: {
+        total_bytes: opts.ramBytes === undefined ? 1.8 * GIB : opts.ramBytes,
+        physical_bytes: opts.physBytes ?? null,
+      },
+    },
+    storage: opts.storageNote
+      ? { devices: opts.devices ?? [], note: opts.storageNote }
+      : {
+          devices: opts.devices ?? [
+            { name: "sda", size_bytes: 32 * GB, transport: "sata", smart: { health: "PASSED" } },
+          ],
+        },
+    network: { interfaces: [] },
+    gpu: opts.gpu ?? { igpu: [], dgpu: [], note: "lspci unavailable" },
+    firmware: { mode: "uefi" },
+    sensors: {},
+    errors: opts.errors ?? [],
+  };
+  if (opts.dropGroup) delete s[opts.dropGroup];
+  return s;
+}
+
+const BIG_DISK = [{ name: "nvme0", size_bytes: 100 * GB, transport: "nvme", smart: { health: "PASSED" } }];
+const IGPU = { igpu: [{ description: "test igpu" }], dgpu: [], note: "" };
+
+describe("assessment core", () => {
+  test("a 2 GiB box fits 2 GiB apps and quotes both sides of the 4 GiB miss", () => {
+    const v = assess(survey({}), CATALOG);
+    const fitSlugs = v.fits.map((e) => e.slug);
+    expect(fitSlugs).toContain("proxy");
+    expect(fitSlugs).toContain("tiny");
+    const photos = v.misses.find((e) => e.slug === "photos");
+    expect(photos).toBeDefined();
+    expect(photos!.why[0]).toBe("needs 4 GiB RAM, this machine has 2.80 GiB");
+  });
+
+  test("firmware capacity wins over usable+margin and is recorded as the basis", () => {
+    const s = survey({ ramBytes: 3.6 * GIB, physBytes: 4 * GIB, devices: BIG_DISK });
+    const spec = machine(s);
+    expect(spec.ramGib).toBeCloseTo(3.6, 1);
+    expect(spec.ramCapacityGib).toBe(4);
+    expect(spec.ramBasis).toBe("firmware");
+    const v = assess(s, CATALOG);
+    expect(v.fits.map((e) => e.slug)).toContain("photos");
+  });
+
+  test("usable without a firmware reading adds the shortage margin", () => {
+    const spec = machine(survey({ ramBytes: 1.8 * GIB }));
+    expect(spec.ramCapacityGib).toBeCloseTo(2.8, 5);
+    expect(spec.ramBasis).toBe("usable_plus_margin");
+  });
+
+  test("a USB stick never qualifies a box for a bigger photo library", () => {
+    const spec = machine(
+      survey({
+        devices: [
+          { name: "sda", size_bytes: 32 * GB, transport: "sata", smart: { health: "PASSED" } },
+          { name: "sdb", size_bytes: 64 * GB, transport: "usb", smart: { health: "PASSED" } },
+        ],
+      }),
+    );
+    expect(spec.diskGb).toBeCloseTo(32, 5);
+  });
+
+  test("a SMART-failed drive is excluded and UNKNOWN health is kept", () => {
+    const spec = machine(
+      survey({
+        devices: [
+          { name: "sda", size_bytes: 100 * GB, transport: "sata", smart: { health: "FAILED" } },
+          { name: "sdb", size_bytes: 30 * GB, transport: "nvme", smart: { health: "UNKNOWN" } },
+        ],
+      }),
+    );
+    expect(spec.diskGb).toBeCloseTo(30, 5);
+  });
+
+  test("an absent section routes apps to unknown, never to misses", () => {
+    const v = assess(survey({ dropGroup: "compute", devices: BIG_DISK, gpu: IGPU }), CATALOG);
+    expect(v.misses).toHaveLength(0);
+    expect(v.fits).toHaveLength(0);
+    expect(v.unknown.map((e) => e.slug).sort()).toEqual(["gpubox", "photos", "proxy", "tiny"]);
+    for (const e of v.unknown) expect(e.unknown).toContain("RAM");
+  });
+
+  test("a note with no device list is unread, not a zero-disk reading", () => {
+    const s = survey({ devices: [], storageNote: "lsblk unavailable", ramBytes: 8 * GIB, physBytes: 8 * GIB, gpu: IGPU });
+    expect(machine(s).diskGb).toBeNull();
+    const v = assess(s, CATALOG);
+    expect(v.misses).toHaveLength(0);
+    expect(v.unknown).toHaveLength(4);
+  });
+
+  test("an empty internal disk list with no error is a real zero", () => {
+    const spec = machine(survey({ devices: [] }));
+    expect(spec.diskGb).toBe(0);
+    const v = assess(survey({ devices: [] }), CATALOG);
+    expect(v.fits).toHaveLength(0);
+  });
+
+  test("gpu required with no GPU is a miss that says so", () => {
+    const v = assess(survey({ gpu: { igpu: [], dgpu: [], note: "" } }), CATALOG);
+    const g = v.misses.find((e) => e.slug === "gpubox");
+    expect(g?.why).toContain("needs a GPU");
+  });
+
+  test("gpu not measured is unknown for a GPU-required app", () => {
+    const s = survey({ dropGroup: "gpu" });
+    const v = assess(s, CATALOG);
+    const g = v.unknown.find((e) => e.slug === "gpubox");
+    expect(g?.unknown).toContain("GPU");
+  });
+
+  test("unreadSections lists errored and absent groups", () => {
+    const s = survey({ dropGroup: "network", errors: [{ section: "gpu", error: "lspci" }] });
+    expect(unreadSections(s)).toEqual(["gpu", "network"]);
+  });
+
+  test("describe() labels every number and names holes instead of zeroing them", () => {
+    expect(
+      describeSpec({
+        ramGib: 7.5,
+        ramCapacityGib: 8,
+        ramBasis: "firmware",
+        diskGb: 512,
+        cores: 4,
+        gpu: true,
+      }),
+    ).toBe("RAM 7.5 GiB usable (8 GiB fitted) · disk 512 GB · 4 cores · GPU present");
+    expect(
+      describeSpec({
+        ramGib: null,
+        ramCapacityGib: null,
+        ramBasis: "unread",
+        diskGb: null,
+        cores: null,
+        gpu: null,
+      }),
+    ).toBe("RAM not measured · disk not measured · cores not measured · GPU not measured");
+  });
+
+  test("requirement() formats RAM, disk, cores and optional GPU", () => {
+    expect(requirement(CATALOG[0])).toBe("RAM 0.25 GiB · disk 2 GB · 1 core");
+    expect(requirement(CATALOG[2])).toBe("RAM 4 GiB · disk 50 GB · 2 cores · GPU optional");
+  });
+
+  test("unmeasured() names the prerequisites that had no reading", () => {
+    expect(unmeasured(machine(survey({ dropGroup: "compute" })))).toEqual(["RAM", "cores", "GPU"]);
+    expect(unmeasured(machine(survey({ gpu: { igpu: [], dgpu: [] } })))).toEqual([]);
+  });
+
+  test("buildPlan puts a dependency provider before its consumers", () => {
+    const s = survey({ ramBytes: 8 * GIB, physBytes: 8 * GIB, cores: 4, devices: [{ name: "sda", size_bytes: 100 * GB, transport: "nvme", smart: { health: "PASSED" } }], gpu: { igpu: [], dgpu: [{ description: "x" }] } });
+    const v = assess(s, CATALOG);
+    expect(v.fits.length).toBe(4);
+    const plan = buildPlan(v);
+    expect(plan[0].slug).toBe("proxy");
+  });
+
+  test("examples() returns one sentence per fitting app, in order", () => {
+    const v = assess(survey({}), CATALOG);
+    const ex = examples(v);
+    expect(ex.length).toBeGreaterThan(0);
+    expect(ex[0].sentence).toContain("front door");
+  });
+});
+
+function deskContext(s: Record<string, any>): DeskContext {
+  const spec = machine(s);
+  const v = assess(s, CATALOG);
+  const plan = buildPlan(v);
+  const ex = examples(v);
+  return {
+    id: "x",
+    label: "Test Box",
+    describe: describeSpec(spec),
+    spec,
+    unread: unreadSections(s),
+    unmeasured: unmeasured(spec),
+    fits: v.fits.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), replaces: e.replaces })),
+    misses: v.misses.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), why: e.why })),
+    unknown: v.unknown.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), unknown: e.unknown })),
+    plan: plan.map((e) => ({
+      slug: e.slug,
+      name: e.name,
+      needs: requirement(e),
+      replaces: e.replaces,
+      requires: e.requires,
+      why: e.why,
+    })),
+    examples: ex.map((e) => ({ name: e.name, sentence: e.sentence })),
+    counts: { catalog: CATALOG.length, fits: v.fits.length, misses: v.misses.length, unknown: v.unknown.length },
+  };
+}
+
+describe("template desk (no model)", () => {
+  test("narrative states fit counts and the quoted miss", () => {
+    const text = templateNarrative(deskContext(survey({})));
+    expect(text).toContain("2 of 4 catalog apps fit this machine.");
+    expect(text).toContain("Photos (needs 4 GiB RAM, this machine has 2.80 GiB)");
+  });
+
+  test("narrative for a survey with no readings says nothing could be judged and it is not a no", () => {
+    const s = survey({ ramBytes: null, cores: null, devices: [], storageNote: "lsblk unavailable", dropGroup: "gpu" });
+    const text = templateNarrative(deskContext(s));
+    expect(text).toContain("None of the 4 apps in the catalog could be judged");
+    expect(text).toContain("not a no");
+  });
+
+  test("answers a fit question, a miss question and an unknown question from facts", () => {
+    const ctx = deskContext(survey({}));
+    expect(templateAnswer("Can it run Tiny?", ctx)).toContain("Tiny fits");
+    const miss = templateAnswer("Can it run Photos?", ctx);
+    expect(miss).toContain("Photos does not fit");
+    expect(miss).toContain("needs 4 GiB RAM, this machine has 2.80 GiB");
+    expect(templateAnswer("what should I run first?", ctx)).toContain("Start with");
+  });
+
+  test("answers an unknown app as undecided, with the missing reading named", () => {
+    const ctx = deskContext(survey({ dropGroup: "compute", devices: BIG_DISK, gpu: IGPU }));
+    const a = templateAnswer("Can it run Photos?", ctx);
+    expect(a).toContain("undecided, not a no");
+    expect(a).toContain("RAM");
+  });
+});

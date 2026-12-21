@@ -1,0 +1,277 @@
+{
+  "schema_version": 1,
+  "collector": "denstead-survey/0.1",
+  "generated_at": "2026-12-21T03:21:44+00:00",
+  "kernel": "7.3.1-070301-generic",
+  "identity": {
+    "vendor": "Default string",
+    "product": "Default string",
+    "version": "Default string",
+    "chassis": "3"
+  },
+  "compute": {
+    "cpu": {
+      "model": "Intel(R) N100",
+      "cores": 4,
+      "threads": 4,
+      "virt": [
+        "vmx"
+      ]
+    },
+    "memory": {
+      "total_bytes": 15994540032,
+      "physical_bytes": null
+    }
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "sdb",
+        "path": "/dev/sdb",
+        "model": "FuturePath M600 SATA 2242 512GB",
+        "serial": "241204AA51204548",
+        "size_bytes": 512110190592,
+        "rotational": false,
+        "transport": "sata",
+        "partitions": [
+          {
+            "name": "sdb1",
+            "size_bytes": 1127219200,
+            "fstype": "vfat",
+            "label": null,
+            "mountpoints": [
+              "/boot/efi"
+            ]
+          },
+          {
+            "name": "sdb2",
+            "size_bytes": 510980521984,
+            "fstype": "ext4",
+            "label": null,
+            "mountpoints": [
+              "/"
+            ]
+          }
+        ],
+        "smart": {
+          "available": true,
+          "health": "UNKNOWN",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": null,
+          "firmware": null,
+          "prefail": null
+        }
+      }
+    ]
+  },
+  "network": {
+    "interfaces": [
+      {
+        "name": "enp1s0",
+        "mac": "68:1d:ef:49:04:6d",
+        "state": "DOWN",
+        "driver": "r8169",
+        "pci": "0000:01:00.0",
+        "wireless": false,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "enp3s0",
+        "mac": "68:1d:ef:49:04:6e",
+        "state": "UP",
+        "driver": "r8169",
+        "pci": "0000:03:00.0",
+        "wireless": false,
+        "speed": 1000,
+        "ipv4": [
+          "192.168.1.79"
+        ]
+      },
+      {
+        "name": "wlp2s0f0",
+        "mac": "d4:ab:61:47:88:cb",
+        "state": "DOWN",
+        "driver": "iwlwifi",
+        "pci": "0000:02:00.0",
+        "wireless": true,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "tailscale0",
+        "mac": null,
+        "state": "UNKNOWN",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "100.119.66.67"
+        ]
+      },
+      {
+        "name": "br-478578a08aea",
+        "mac": "42:3a:8b:95:03:d1",
+        "state": "DOWN",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "172.20.0.1"
+        ]
+      },
+      {
+        "name": "docker0",
+        "mac": "5e:fe:db:87:d7:59",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": [
+          "172.17.0.1"
+        ]
+      },
+      {
+        "name": "br-9b4f066062f5",
+        "mac": "fe:51:3d:e2:f6:41",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": [
+          "172.19.0.1"
+        ]
+      },
+      {
+        "name": "br-c602adf47b49",
+        "mac": "ba:ba:8f:5e:51:dc",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": [
+          "172.18.0.1"
+        ]
+      },
+      {
+        "name": "vethdcfc2ec",
+        "mac": "1e:7c:6a:28:55:eb",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "veth85c8dbc",
+        "mac": "ce:6b:16:bb:56:b1",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "veth6e97572",
+        "mac": "0a:0c:61:09:64:2b",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "vethac71ae0",
+        "mac": "82:b3:13:35:40:a6",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "veth2b08ad2",
+        "mac": "46:ca:a7:83:a2:f2",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "vethcbe16c2",
+        "mac": "e2:5b:dd:df:11:ec",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "vethfcacf7d",
+        "mac": "ca:bb:8a:7d:97:29",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "veth3ac0cee",
+        "mac": "36:3d:87:8f:98:6b",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "vethdd93f18",
+        "mac": "7e:2d:22:c9:6d:ad",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      }
+    ],
+    "hostname": "n100"
+  },
+  "gpu": {
+    "igpu": [
+      {
+        "description": "Intel Corporation Alder Lake-N [UHD Graphics]",
+        "pci_id": "8086:46d1",
+        "vendor": "intel"
+      }
+    ],
+    "dgpu": [],
+    "driver_hint": "i915; QSV generation to be refined in the plan conversation"
+  },
+  "firmware": {
+    "mode": "uefi",
+    "secure_boot": false,
+    "tpm": null
+  },
+  "sensors": {
+    "temps_c": {},
+    "fans_rpm": {}
+  },
+  "errors": []
+}

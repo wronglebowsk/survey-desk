@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "../convex/_generated/api";
+import { Link, useRoute } from "./router";
+import Home from "./Home";
+import Verdict from "./Verdict";
+import Catalog from "./Catalog";
+import ModelPanel from "./ModelPanel";
+import { loadModelPref, saveModelPref, type ModelPref } from "./model";
+
+export default function App() {
+  const route = useRoute();
+  const config = useQuery(api.config.get);
+  const [pref, setPrefState] = useState<ModelPref>(() => loadModelPref());
+  const [modelOpen, setModelOpen] = useState(false);
+
+  const setPref = (p: ModelPref) => {
+    setPrefState(p);
+    saveModelPref(p);
+  };
+
+  const siteUrl =
+    (import.meta.env.VITE_CONVEX_SITE_URL as string | undefined) ??
+    ((import.meta.env.VITE_CONVEX_URL as string | undefined) ?? "").replace(
+      ".convex.cloud",
+      ".convex.site",
+    );
+
+  const modelLabel =
+    pref.mode === "own"
+      ? pref.model.trim() || "your model"
+      : pref.mode === "off"
+        ? "no model"
+        : config?.hasDefaultModel
+          ? (config.defaultModel ?? "site model")
+          : "template only";
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link to="/" className="brand">
+            <span className="brand-mark" aria-hidden>
+              ◧
+            </span>{" "}
+            Survey Desk
+          </Link>
+          <nav className="nav">
+            <Link to="/" className="nav-link">
+              Front desk
+            </Link>
+            <Link to="/catalog" className="nav-link">
+              Catalog
+            </Link>
+            <button
+              className="model-chip"
+              onClick={() => setModelOpen(true)}
+              title="Choose which model answers questions"
+            >
+              <span className="dot" data-mode={pref.mode} />
+              {modelLabel}
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <main>
+        {route.name === "home" && <Home siteUrl={siteUrl} config={config} />}
+        {route.name === "verdict" && (
+          <Verdict
+            id={route.id}
+            pref={pref}
+            config={config}
+            openModel={() => setModelOpen(true)}
+          />
+        )}
+        {route.name === "catalog" && <Catalog />}
+      </main>
+
+      <footer className="footer">
+        <div className="footer-inner">
+          <span>
+            Survey Desk · built for <a href="https://buildbreak.sh/">Build Break 2026</a> · Convex
+            + Mastra
+          </span>
+          <span className="footer-note">
+            The collector is read-only by construction. Verdicts are computed from your survey and
+            the catalog — nothing is guessed.
+          </span>
+        </div>
+      </footer>
+
+      {modelOpen && (
+        <ModelPanel
+          pref={pref}
+          config={config}
+          onSave={(p) => {
+            setPref(p);
+            setModelOpen(false);
+          }}
+          onClose={() => setModelOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

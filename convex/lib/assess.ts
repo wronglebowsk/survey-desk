@@ -1,0 +1,309 @@
+/**
+ * The assessment core — a TypeScript port of Denstead's catalog assessment
+ * (`catalog.py` + `provision/survey.py`), kept faithful to the rules that make
+ * the verdict honest:
+ *
+ *   - Absence is not a reading. A prerequisite the survey never measured sends
+ *     an app to `unknown`, never to `fits` and never to `misses`.
+ *   - One truth for capacity. Requirements mean DIMM capacity; comparisons use
+ *     fitted capacity (falling back to usable + shortage margin, with the basis
+ *     recorded). Display leads with usable.
+ *   - Disks are decimal GB (as sold), memory is GiB. Every number is labelled.
+ *
+ * Pure functions only — no Convex imports — so this runs in queries, actions
+ * and tests alike.
+ */
+
+export const GIB = 1024 ** 3;
+export const GB = 1000 ** 3;
+export const RAM_MARGIN_GIB = 1.0;
+export const REQUIRED_GROUPS = ["compute", "storage", "network", "gpu", "firmware"] as const;
+const USB_TRANSPORTS = new Set(["usb", "sdmmc"]);
+
+export type GpuNeed = "required" | "optional" | "none";
+export type GpuReading = "required" | "optional" | "none";
+
+export type CatalogEntry = {
+  slug: string;
+  name: string;
+  kind: string;
+  url: string;
+  summary: string;
+  ramMinGb: number;
+  diskGb: number;
+  cores: number;
+  gpu: GpuNeed;
+  depends: string[];
+  requires: string[];
+  replaces: string[];
+  upgrade?: string | null;
+  roleExamples: string[];
+  sourceUrl?: string | null;
+  sourceNote?: string | null;
+  checkedAt?: number | null;
+  origin?: string | null;
+};
+
+export type MachineSpec = {
+  /** usable RAM in GiB — what a process can allocate (displayed) */
+  ramGib: number | null;
+  /** capacity in GiB — what requirements are compared against */
+  ramCapacityGib: number | null;
+  ramBasis: "firmware" | "usable_plus_margin" | "unread";
+  /** largest internal disk, decimal GB */
+  diskGb: number | null;
+  cores: number | null;
+  gpu: boolean | null;
+};
+
+export type AssessedEntry = CatalogEntry & { why: string[]; unknown: string[] };
+
+export type Verdict = {
+  fits: AssessedEntry[];
+  misses: AssessedEntry[];
+  unknown: AssessedEntry[];
+};
+
+type AnyObj = Record<string, any>;
+
+function isObj(v: unknown): v is AnyObj {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function round1(x: number): number {
+  return Math.round(x * 10) / 10;
+}
+
+/** Paragraph-sized view of a survey's required sections. */
+export type SurveyShape = {
+  schema_version?: number;
+  collector?: string;
+  generated_at?: string;
+  kernel?: string;
+  identity?: AnyObj;
+  compute?: AnyObj;
+  storage?: AnyObj;
+  network?: AnyObj;
+  gpu?: AnyObj;
+  firmware?: AnyObj;
+  sensors?: AnyObj;
+  errors?: AnyObj[];
+};
+
+/**
+ * Required sections we have *no reading for*: declared failed by the collector
+ * (errors[]) or simply absent. Zero and empty are evidence; none is not.
+ */
+export function unreadSections(survey: SurveyShape | AnyObj): string[] {
+  const failed = new Set<string>();
+  for (const e of Array.isArray(survey?.errors) ? survey.errors : []) {
+    if (isObj(e) && e.section) failed.add(String(e.section));
+  }
+  for (const group of REQUIRED_GROUPS) {
+    if (!isObj((survey as AnyObj)?.[group])) failed.add(group);
+  }
+  return [...failed].sort();
+}
+
+function ramOf(
+  survey: AnyObj,
+  unread: Set<string>,
+): [number | null, number | null, MachineSpec["ramBasis"]] {
+  if (unread.has("compute")) return [null, null, "unread"];
+  const compute = isObj(survey?.compute) ? survey.compute : {};
+  const mem = isObj(compute.memory) ? compute.memory : {};
+  const total = mem.total_bytes;
+  const phys = mem.physical_bytes;
+  const usable = typeof total === "number" ? round1(total / GIB) : null;
+  if (typeof phys === "number" && (usable === null || phys >= usable * GIB)) {
+    return [usable, round1(phys / GIB), "firmware"];
+  }
+  if (usable !== null) {
+    return [usable, round1(usable + RAM_MARGIN_GIB), "usable_plus_margin"];
+  }
+  return [null, null, "unread"];
+}
+
+function diskOf(survey: AnyObj, unread: Set<string>): number | null {
+  if (unread.has("storage")) return null;
+  const storage = isObj(survey?.storage) ? survey.storage : {};
+  const devices = storage.devices;
+  if (!Array.isArray(devices)) return null;
+  if (String(storage.note ?? "").trim() && devices.length === 0) return null; // "lsblk unavailable"
+  const sizes: number[] = [];
+  for (const d of devices) {
+    if (!isObj(d) || !d.size_bytes) continue;
+    if (USB_TRANSPORTS.has(String(d.transport ?? "").toLowerCase())) continue;
+    const smart = isObj(d.smart) ? d.smart : {};
+    const health = String(smart.health ?? "").trim().toUpperCase();
+    // Exclude only a drive that reported FAILURE — "PASSED" is healthy and "UNKNOWN" is unreadable.
+    if (health.startsWith("FAIL") || health === "BAD" || health === "CRITICAL") continue;
+    if (smart.prefail || String(smart.state ?? "").toLowerCase() === "bad") continue;
+    sizes.push(d.size_bytes);
+  }
+  return sizes.length ? Math.max(...sizes) / GB : 0;
+}
+
+function coresOf(survey: AnyObj, unread: Set<string>): number | null {
+  if (unread.has("compute")) return null;
+  const compute = isObj(survey?.compute) ? survey.compute : {};
+  const cpu = isObj(compute.cpu) ? compute.cpu : {};
+  const cores = cpu.cores;
+  return typeof cores === "number" && cores > 0 ? Math.trunc(cores) : null;
+}
+
+function gpuOf(survey: AnyObj, unread: Set<string>): boolean | null {
+  if (unread.has("gpu")) return null;
+  const gpu = survey?.gpu;
+  if (!isObj(gpu)) return null;
+  if (String(gpu.note ?? "").trim() && !(gpu.igpu?.length || gpu.dgpu?.length)) return null;
+  return Boolean(gpu.igpu?.length || gpu.dgpu?.length);
+}
+
+/** Which prerequisites machine() could not read — RAM/disk/cores/GPU, not section names. */
+export function unmeasured(spec: MachineSpec): string[] {
+  const out: string[] = [];
+  if (spec.ramCapacityGib === null) out.push("RAM");
+  if (spec.diskGb === null) out.push("disk");
+  if (spec.cores === null) out.push("cores");
+  if (spec.gpu === null) out.push("GPU");
+  return out;
+}
+
+export function machine(survey: SurveyShape | AnyObj): MachineSpec {
+  const unread = new Set(unreadSections(survey));
+  const [usable, capacity, basis] = ramOf(survey, unread);
+  return {
+    ramGib: usable,
+    ramCapacityGib: capacity,
+    ramBasis: basis,
+    diskGb: diskOf(survey, unread),
+    cores: coresOf(survey, unread),
+    gpu: gpuOf(survey, unread),
+  };
+}
+
+function num(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(n);
+}
+
+/** One line of machine facts, holes named rather than zeroed. */
+export function describe(spec: MachineSpec): string {
+  let ram: string;
+  if (spec.ramGib) {
+    ram = `RAM ${spec.ramGib.toFixed(1)} GiB usable`;
+    const capacity = spec.ramCapacityGib;
+    if (capacity && Math.abs(capacity - spec.ramGib) >= 0.4) {
+      ram += ` (${capacity.toFixed(0)} GiB fitted)`;
+    }
+  } else if (spec.ramCapacityGib) {
+    ram = `RAM ${spec.ramCapacityGib.toFixed(1)} GiB (usable not reported)`;
+  } else {
+    ram = "RAM not measured";
+  }
+  const disk = spec.diskGb !== null ? `disk ${spec.diskGb.toFixed(0)} GB` : "disk not measured";
+  const bits = [ram, disk];
+  if (spec.cores) bits.push(`${spec.cores} core${spec.cores === 1 ? "" : "s"}`);
+  else if (spec.cores === null) bits.push("cores not measured");
+  bits.push(spec.gpu === true ? "GPU present" : spec.gpu === false ? "no GPU" : "GPU not measured");
+  return bits.join(" · ");
+}
+
+/** An entry's needs, every number labelled: "RAM 2 GiB · disk 20 GB · 2 cores". */
+export function requirement(entry: CatalogEntry): string {
+  const bits = [
+    `RAM ${num(entry.ramMinGb)} GiB`,
+    `disk ${num(entry.diskGb)} GB`,
+    `${entry.cores} core${entry.cores === 1 ? "" : "s"}`,
+  ];
+  if (entry.gpu !== "none") bits.push(`GPU ${entry.gpu}`);
+  return bits.join(" · ");
+}
+
+/**
+ * Which catalog entries this machine can host, and why not for the rest.
+ *
+ *   fits    — every prerequisite was measured and met
+ *   misses  — measured and not met; the reason quotes both sides of the comparison
+ *   unknown — a prerequisite could not be measured. Not a miss, and not a fit either.
+ */
+export function assess(survey: SurveyShape | AnyObj, entries: CatalogEntry[]): Verdict {
+  const spec = machine(survey);
+  const ram = spec.ramCapacityGib;
+  const disk = spec.diskGb;
+  const cores = spec.cores;
+  const gpu = spec.gpu;
+
+  const fits: AssessedEntry[] = [];
+  const misses: AssessedEntry[] = [];
+  const unknown: AssessedEntry[] = [];
+
+  for (const entry of entries) {
+    const reasons: string[] = [];
+    const unknownBits: string[] = [];
+    if (ram === null) unknownBits.push("RAM");
+    else if (ram < entry.ramMinGb) {
+      reasons.push(`needs ${num(entry.ramMinGb)} GiB RAM, this machine has ${ram.toFixed(2)} GiB`);
+    }
+    if (disk === null) unknownBits.push("disk");
+    else if (disk < entry.diskGb) {
+      reasons.push(`needs ${num(entry.diskGb)} GB disk, largest here is ${disk.toFixed(2)} GB`);
+    }
+    if (cores === null) unknownBits.push("cores");
+    else if (cores < entry.cores) {
+      reasons.push(`needs ${entry.cores} cores, this machine has ${cores}`);
+    }
+    if (entry.gpu === "required") {
+      if (gpu === null) unknownBits.push("GPU");
+      else if (gpu === false) reasons.push("needs a GPU");
+    }
+    const item: AssessedEntry = { ...entry, why: reasons, unknown: unknownBits };
+    if (reasons.length) misses.push(item);
+    else if (unknownBits.length) unknown.push(item);
+    else fits.push(item);
+  }
+
+  fits.sort((a, b) => a.ramMinGb - b.ramMinGb || a.name.localeCompare(b.name));
+  misses.sort((a, b) => a.name.localeCompare(b.name));
+  unknown.sort((a, b) => a.name.localeCompare(b.name));
+  return { fits, misses, unknown };
+}
+
+/** Example role sentences for the machines this box can actually run. */
+export function examples(
+  verdict: Verdict,
+  limit = 3,
+): Array<{ id: string; name: string; sentence: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ id: string; name: string; sentence: string }> = [];
+  for (const entry of verdict.fits) {
+    for (const line of entry.roleExamples ?? []) {
+      if (seen.has(line)) continue;
+      seen.add(line);
+      out.push({ id: entry.slug, name: entry.name, sentence: line });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * What to run first: dependency providers before consumers, then smallest
+ * requirements first. Capped so the verdict stays a first step, not a migration.
+ */
+export function buildPlan(verdict: Verdict, limit = 4): AssessedEntry[] {
+  const bySlug = new Map(verdict.fits.map((e) => [e.slug, e]));
+  const dependedOn = new Set<string>();
+  for (const e of verdict.fits) {
+    for (const d of e.depends ?? []) if (bySlug.has(d)) dependedOn.add(d);
+  }
+  return [...verdict.fits]
+    .sort((a, b) => {
+      const da = dependedOn.has(a.slug) ? 0 : 1;
+      const db = dependedOn.has(b.slug) ? 0 : 1;
+      if (da !== db) return da - db;
+      if (a.ramMinGb !== b.ramMinGb) return a.ramMinGb - b.ramMinGb;
+      return a.name.localeCompare(b.name);
+    })
+    .slice(0, limit);
+}

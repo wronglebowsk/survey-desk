@@ -1,0 +1,128 @@
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "../convex/_generated/api";
+
+type Entry = {
+  slug: string;
+  name: string;
+  kind: string;
+  url: string;
+  summary: string;
+  ramMinGb: number;
+  diskGb: number;
+  cores: number;
+  gpu: "required" | "optional" | "none";
+  depends: string[];
+  requires: string[];
+  replaces: string[];
+  upgrade: string | null;
+  roleExamples: string[];
+  sourceUrl: string | null;
+  checkedAt: number | null;
+  origin: string;
+};
+
+function num(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(n);
+}
+
+function needs(e: Entry): string {
+  const bits = [
+    `RAM ${num(e.ramMinGb)} GiB`,
+    `disk ${num(e.diskGb)} GB`,
+    `${e.cores} core${e.cores === 1 ? "" : "s"}`,
+  ];
+  if (e.gpu !== "none") bits.push(`GPU ${e.gpu}`);
+  return bits.join(" · ");
+}
+
+export default function Catalog() {
+  const entries = useQuery(api.catalog.list);
+  const [q, setQ] = useState("");
+
+  const all = (entries ?? []) as Entry[];
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? all.filter((e) =>
+        [e.name, e.slug, e.summary, ...e.replaces, ...e.requires, ...e.depends]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle),
+      )
+    : all;
+
+  return (
+    <div className="page catalog">
+      <div className="eyebrow">the service catalog</div>
+      <h1>What the desk knows how to place</h1>
+      <p className="lede">
+        Thirteen self-hosted services with their measured requirements, what they replace, and what
+        they need underneath. Every verdict is computed against this list.
+      </p>
+
+      <div className="catalog-search">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search… try Google Photos, Dropbox, DNS"
+          spellCheck={false}
+        />
+        <span className="muted small">
+          {shown.length} of {all.length}
+        </span>
+      </div>
+
+      {entries === undefined && <div className="loading">Loading catalog…</div>}
+
+      <div className="catalog-grid">
+        {shown.map((e) => (
+          <article className="catalog-card" key={e.slug}>
+            <div className="catalog-head">
+              <h2>
+                <a href={e.url} target="_blank" rel="noreferrer">
+                  {e.name}
+                </a>
+              </h2>
+              <span className="slug">{e.slug}</span>
+            </div>
+            <p className="summary">{e.summary}</p>
+            <div className="needs">{needs(e)}</div>
+            {e.replaces.length > 0 && (
+              <div className="replaces">
+                {e.replaces.map((r) => (
+                  <span className="chip" key={r}>
+                    replaces {r}
+                  </span>
+                ))}
+              </div>
+            )}
+            <dl className="meta">
+              {e.depends.length > 0 && (
+                <>
+                  <dt>depends on</dt>
+                  <dd>{e.depends.join(", ")}</dd>
+                </>
+              )}
+              {e.requires.length > 0 && (
+                <>
+                  <dt>requires</dt>
+                  <dd>{e.requires.join(", ")}</dd>
+                </>
+              )}
+              {e.roleExamples.length > 0 && (
+                <>
+                  <dt>role example</dt>
+                  <dd className="example">“{e.roleExamples[0]}”</dd>
+                </>
+              )}
+            </dl>
+            <div className="catalog-foot">
+              <span>{e.origin === "seed" ? "seed entry" : `${e.origin} entry`}</span>
+              {e.upgrade && <span>upgrade: {e.upgrade}</span>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

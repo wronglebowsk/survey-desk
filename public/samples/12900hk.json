@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "collector": "denstead-survey/0.1",
+  "generated_at": "2026-12-21T03:12:12+00:00",
+  "kernel": "7.3.8-070308-generic",
+  "identity": {
+    "vendor": "Micro Computer (HK) Tech Limited",
+    "product": "Venus Series",
+    "version": "Default string",
+    "chassis": "3"
+  },
+  "compute": {
+    "cpu": {
+      "model": "12th Gen Intel(R) Core(TM) i9-12900HK",
+      "cores": 14,
+      "threads": 20,
+      "virt": [
+        "vmx"
+      ]
+    },
+    "memory": {
+      "total_bytes": 65796276224,
+      "physical_bytes": null
+    }
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "sda",
+        "path": "/dev/sda",
+        "model": "Samsung SSD 870",
+        "serial": "S753NS0W918221L",
+        "size_bytes": 2000398934016,
+        "rotational": false,
+        "transport": "sata",
+        "partitions": [
+          {
+            "name": "sda1",
+            "size_bytes": 2000397795328,
+            "fstype": "ext4",
+            "label": "media",
+            "mountpoints": [
+              "/srv/media"
+            ]
+          }
+        ],
+        "smart": {
+          "available": true,
+          "health": "UNKNOWN",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": null,
+          "firmware": null,
+          "prefail": null
+        }
+      },
+      {
+        "name": "sdb",
+        "path": "/dev/sdb",
+        "model": "CFexpress PG05.5",
+        "serial": "625000921202",
+        "size_bytes": 0,
+        "rotational": false,
+        "transport": "usb",
+        "partitions": [],
+        "smart": {
+          "available": true,
+          "health": "UNKNOWN",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": null,
+          "firmware": null,
+          "prefail": null
+        }
+      },
+      {
+        "name": "sdc",
+        "path": "/dev/sdc",
+        "model": "SD PG05.5",
+        "serial": "202004002832",
+        "size_bytes": 0,
+        "rotational": true,
+        "transport": "usb",
+        "partitions": [],
+        "smart": {
+          "available": true,
+          "health": "UNKNOWN",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": null,
+          "firmware": null,
+          "prefail": null
+        }
+      },
+      {
+        "name": "nvme0n1",
+        "path": "/dev/nvme0n1",
+        "model": "Samsung SSD 990 PRO 1TB",
+        "serial": "S73VNJ0WC02479D",
+        "size_bytes": 1000204886016,
+        "rotational": false,
+        "transport": "nvme",
+        "partitions": [
+          {
+            "name": "nvme0n1p1",
+            "size_bytes": 1127219200,
+            "fstype": "vfat",
+            "label": null,
+            "mountpoints": [
+              "/boot/efi"
+            ]
+          },
+          {
+            "name": "nvme0n1p2",
+            "size_bytes": 2147483648,
+            "fstype": "ext4",
+            "label": null,
+            "mountpoints": [
+              "/boot"
+            ]
+          },
+          {
+            "name": "nvme0n1p3",
+            "size_bytes": 996927340544,
+            "fstype": "LVM2_member",
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "ubuntu--vg-ubuntu--lv",
+            "size_bytes": 996923146240,
+            "fstype": "ext4",
+            "label": null,
+            "mountpoints": [
+              "/"
+            ]
+          }
+        ],
+        "smart": {
+          "available": true,
+          "health": "UNKNOWN",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": null,
+          "firmware": null,
+          "prefail": null
+        }
+      }
+    ]
+  },
+  "network": {
+    "interfaces": [
+      {
+        "name": "enp2s0",
+        "mac": "58:47:ca:79:fe:69",
+        "state": "UP",
+        "driver": "igc",
+        "pci": "0000:02:00.0",
+        "wireless": false,
+        "speed": 2500,
+        "ipv4": [
+          "192.168.1.95"
+        ]
+      },
+      {
+        "name": "wlp3s0f0",
+        "mac": "d4:ab:61:7e:39:2a",
+        "state": "DOWN",
+        "driver": "iwlwifi",
+        "pci": "0000:03:00.0",
+        "wireless": true,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "tailscale0",
+        "mac": null,
+        "state": "UNKNOWN",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "100.123.72.3"
+        ]
+      },
+      {
+        "name": "docker0",
+        "mac": "26:46:4e:66:4b:2f",
+        "state": "DOWN",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "172.17.0.1"
+        ]
+      },
+      {
+        "name": "br-479b64a716c6",
+        "mac": "86:b8:ec:fe:7c:82",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": [
+          "172.19.0.1"
+        ]
+      },
+      {
+        "name": "br-c5e509c6471b",
+        "mac": "52:23:23:af:f9:75",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": [
+          "172.18.0.1"
+        ]
+      },
+      {
+        "name": "vethe88f63b",
+        "mac": "22:8f:34:5f:e8:61",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "veth03e7fb7",
+        "mac": "52:10:23:9e:b5:d7",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "vethd867e6e",
+        "mac": "c6:2f:99:0c:65:8f",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "vethff3f281",
+        "mac": "16:7b:ec:f2:4f:00",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      },
+      {
+        "name": "veth006aae4",
+        "mac": "e2:1b:1e:13:7e:40",
+        "state": "UP",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": 10000,
+        "ipv4": []
+      }
+    ],
+    "hostname": "12900hk"
+  },
+  "gpu": {
+    "igpu": [
+      {
+        "description": "Intel Corporation Alder Lake-P GT2 [Iris Xe Graphics]",
+        "pci_id": "8086:46a6",
+        "vendor": "intel"
+      }
+    ],
+    "dgpu": [],
+    "driver_hint": "i915; QSV generation to be refined in the plan conversation"
+  },
+  "firmware": {
+    "mode": "uefi",
+    "secure_boot": false,
+    "tpm": "2.0"
+  },
+  "sensors": {
+    "temps_c": {},
+    "fans_rpm": {}
+  },
+  "errors": []
+}
