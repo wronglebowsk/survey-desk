@@ -25,3 +25,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# python bytecode
+__pycache__/
+*.pyc

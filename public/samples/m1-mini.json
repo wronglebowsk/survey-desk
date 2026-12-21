@@ -1,38 +1,264 @@
 {
   "schema_version": 1,
   "collector": "denstead-survey/0.1",
-  "generated_at": "2026-12-21T03:21:48+00:00",
+  "generated_at": "2026-12-21T04:35:43+00:00",
   "kernel": "27.0.0",
-  "identity": {},
+  "identity": {
+    "product": "Mac mini (Macmini9,1)",
+    "version": "Apple M1",
+    "sku": "MGNR3LL/A",
+    "vendor": "Apple"
+  },
   "compute": {
     "cpu": {
-      "model": "arm64",
-      "cores": null,
-      "threads": null,
+      "model": "Apple M1",
+      "cores": 8,
+      "threads": 8,
       "virt": []
     },
     "memory": {
-      "total_bytes": null,
-      "physical_bytes": null
+      "total_bytes": 8047476736,
+      "physical_bytes": 8589934592
     }
   },
   "storage": {
-    "devices": [],
-    "note": "lsblk unavailable"
+    "devices": [
+      {
+        "name": "disk0",
+        "path": "/dev/disk0",
+        "model": "APPLE SSD AP0256Q",
+        "serial": null,
+        "size_bytes": 251000193024,
+        "rotational": false,
+        "transport": "apple-fabric",
+        "partitions": [
+          {
+            "name": "disk0s1",
+            "size_bytes": 524288000,
+            "fstype": "Apple_APFS_ISC",
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "disk1s1",
+            "size_bytes": 524288000,
+            "fstype": "apfs",
+            "label": "iSCPreboot",
+            "mountpoints": [
+              "/System/Volumes/iSCPreboot"
+            ]
+          },
+          {
+            "name": "disk1s2",
+            "size_bytes": 524288000,
+            "fstype": "apfs",
+            "label": "xART",
+            "mountpoints": [
+              "/System/Volumes/xarts"
+            ]
+          },
+          {
+            "name": "disk1s3",
+            "size_bytes": 524288000,
+            "fstype": "apfs",
+            "label": "Hardware",
+            "mountpoints": [
+              "/System/Volumes/Hardware"
+            ]
+          },
+          {
+            "name": "disk1s4",
+            "size_bytes": 524288000,
+            "fstype": "apfs",
+            "label": "Recovery",
+            "mountpoints": []
+          },
+          {
+            "name": "disk0s2",
+            "size_bytes": 245107195904,
+            "fstype": "Apple_APFS",
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "disk3s1",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "MacMini - Data",
+            "mountpoints": [
+              "/System/Volumes/Data"
+            ]
+          },
+          {
+            "name": "disk3s2",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "Update",
+            "mountpoints": [
+              "/System/Volumes/Update"
+            ]
+          },
+          {
+            "name": "disk3s3",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "MacMini",
+            "mountpoints": []
+          },
+          {
+            "name": "disk3s3s1",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "MacMini",
+            "mountpoints": [
+              "/"
+            ]
+          },
+          {
+            "name": "disk3s4",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "Preboot",
+            "mountpoints": [
+              "/System/Volumes/Preboot"
+            ]
+          },
+          {
+            "name": "disk3s5",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "Recovery",
+            "mountpoints": []
+          },
+          {
+            "name": "disk3s6",
+            "size_bytes": 245107195904,
+            "fstype": "apfs",
+            "label": "VM",
+            "mountpoints": [
+              "/System/Volumes/VM"
+            ]
+          },
+          {
+            "name": "disk0s3",
+            "size_bytes": 5368664064,
+            "fstype": "Apple_APFS_Recovery",
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "disk2s1",
+            "size_bytes": 5368664064,
+            "fstype": "apfs",
+            "label": "Recovery",
+            "mountpoints": []
+          },
+          {
+            "name": "disk2s2",
+            "size_bytes": 5368664064,
+            "fstype": "apfs",
+            "label": "Update",
+            "mountpoints": []
+          }
+        ],
+        "smart": {
+          "available": true,
+          "health": "PASSED",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": "APPLE SSD AP0256Q",
+          "firmware": null,
+          "prefail": null
+        }
+      }
+    ]
   },
   "network": {
-    "interfaces": [],
-    "note": "ip tool unavailable"
+    "interfaces": [
+      {
+        "name": "en0",
+        "mac": "4c:20:b8:ec:6f:61",
+        "state": "up",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": [
+          "192.168.1.88"
+        ]
+      },
+      {
+        "name": "en4",
+        "mac": "16:fa:0f:16:72:65",
+        "state": "up",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "en5",
+        "mac": "16:fa:0f:16:72:66",
+        "state": "up",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "en2",
+        "mac": "36:3b:fa:4c:63:40",
+        "state": "up",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "en3",
+        "mac": "36:3b:fa:4c:63:44",
+        "state": "up",
+        "driver": null,
+        "pci": null,
+        "wireless": false,
+        "speed": null,
+        "ipv4": []
+      },
+      {
+        "name": "en1",
+        "mac": "3e:96:07:6b:2c:18",
+        "state": "up",
+        "driver": null,
+        "pci": null,
+        "wireless": true,
+        "speed": null,
+        "ipv4": []
+      }
+    ],
+    "hostname": "M1-Mini.local"
   },
   "gpu": {
-    "igpu": [],
-    "dgpu": [],
-    "note": "lspci unavailable"
+    "igpu": [
+      {
+        "description": "Apple M1",
+        "pci_id": null,
+        "vendor": "apple"
+      }
+    ],
+    "dgpu": []
   },
   "firmware": {
-    "mode": "legacy/bios",
-    "secure_boot": null,
-    "tpm": null
+    "mode": "apple-boot",
+    "secure_boot": true,
+    "tpm": null,
+    "secure_boot_policy": "Full Security",
+    "version": "mBoot-20457.1.29",
+    "sip": true,
+    "signed_system_volume": true
   },
   "sensors": {
     "temps_c": {},

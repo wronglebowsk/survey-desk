@@ -28,7 +28,7 @@ same measured facts, never from a guess.
   *"needs 4 GiB RAM, this machine has 2.00 GiB"*.
 - **Could not tell** — a prerequisite was not measured. That is a missing
   reading, **not a no**. A survey that read almost nothing (the bundled
-  `m1-mini` sample) lands all 44 services here instead of claiming any of them fail.
+  `partial` sample) lands all 44 services here instead of claiming any of them fail.
 
 The rules behind that live in `convex/lib/assess.ts` (ported from my local-first
 project Denstead):
@@ -142,8 +142,9 @@ curl -fsSL https://surveydesk.suchprotech.com/collect.py \
 ```
 
 Returns `{"id": "...", "url": "https://surveydesk.suchprotech.com/s/..."}`.
-The collector is stdlib-only and read-only by construction — it reads `/proc`,
-`lsblk`, `lspci`, `dmidecode`, `smartctl` and writes nothing but stdout.
+The collector is stdlib-only and read-only by construction — on Linux it reads
+`/proc`, `lsblk`, `lspci`, `dmidecode`, `smartctl`; on macOS it reads `sysctl`,
+`system_profiler`, `diskutil`, `ifconfig`, `networksetup` — and writes nothing but stdout.
 
 ## Repo map
 
@@ -163,7 +164,7 @@ src/
   App.tsx, Home.tsx, Verdict.tsx, Catalog.tsx, ModelPanel.tsx, router.tsx, model.ts
 public/
   collect.py       survey collector (from Denstead, MIT)
-  samples/         five real surveys from my fleet
+  samples/         five real machine surveys (Linux + macOS) and a partial (could-not-tell) sample
 scripts/
   llm-proxy.mjs    bearer-token gate for a LAN model
   screenshots.mjs  Playwright capture of the flows

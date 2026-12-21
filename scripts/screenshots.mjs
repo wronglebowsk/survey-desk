@@ -70,7 +70,7 @@ try {
 
   // 4. The survey that measured almost nothing → could-not-tell bucket
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: /m1-mini/ }).click();
+  await page.getByRole("button", { name: /partial/ }).click();
   await page.waitForURL(/\/s\//, { timeout: 15000 });
   await page.locator(".narrative-text").waitFor({ timeout: 30000 });
   await page.waitForTimeout(MODEL ? 4000 : 500);

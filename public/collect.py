@@ -11,6 +11,11 @@ survey --live` shells out to it). Two rules make it safe to ship:
   - **Never fatal.** Every section is tried independently; a failing tool
     (absent binary, locked-down BIOS) is recorded under errors[] and the
     survey is still emitted. A partial survey is a finding, not a crash.
+
+The same file also runs on a macOS host (`sys.platform == "darwin"`): each
+collector branches to a Darwin implementation that reads the same schema from
+sysctl, system_profiler, diskutil and ifconfig instead of /proc, lsblk and
+lspci. The Linux path is unchanged.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import plistlib
 import re
 import shutil
 import socket
@@ -43,7 +49,31 @@ def _json_cmd(cmd, timeout=20.0):
     return json.loads(raw[min(starts):])
 
 
+def _int_or_none(value):
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _sysctl(name):
+    try:
+        out = _run(["sysctl", "-n", name], timeout=10).strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return out or None
+
+
+def _plist_cmd(cmd, timeout=30.0):
+    raw = _run(cmd, timeout)
+    if not raw.strip():
+        raise ValueError("empty plist output from " + " ".join(cmd))
+    return plistlib.loads(raw.encode("utf-8", "replace"))
+
+
 def collect_identity():
+    if sys.platform == "darwin":
+        return _darwin_identity()
     dmi_dir = "/sys/class/dmi/id"
     out = {}
     fields = {
@@ -67,6 +97,8 @@ def collect_identity():
 
 
 def collect_compute():
+    if sys.platform == "darwin":
+        return _darwin_compute()
     cpu = {"model": platform.machine(), "cores": None, "threads": None, "virt": []}
     try:
         lscpu = _run(["lscpu"])
@@ -156,6 +188,8 @@ def _lower_keys(obj: Any) -> Any:
 
 
 def collect_storage():
+    if sys.platform == "darwin":
+        return _darwin_storage()
     disks = []
     try:
         tree = _lower_keys(_json_cmd(["lsblk", "-J", "-b",
@@ -196,6 +230,8 @@ def collect_storage():
 
 
 def collect_network():
+    if sys.platform == "darwin":
+        return _darwin_network()
     nics = []
     try:
         links = _json_cmd(["ip", "-j", "link"])
@@ -247,6 +283,8 @@ def collect_network():
 
 
 def collect_gpu():
+    if sys.platform == "darwin":
+        return _darwin_gpu()
     out = {"igpu": [], "dgpu": []}
     if not shutil.which("lspci"):
         return out | {"note": "lspci unavailable"}
@@ -273,6 +311,8 @@ def collect_gpu():
 
 
 def collect_firmware():
+    if sys.platform == "darwin":
+        return _darwin_firmware()
     out = {"mode": "uefi" if os.path.isdir("/sys/firmware/efi") else "legacy/bios",
            "secure_boot": None, "tpm": None}
     efivar = "/sys/firmware/efi/efivars"
@@ -315,6 +355,294 @@ def collect_sensors():
             out["temps_c"][block] = float(temp.group(1))
         elif fan and block:
             out["fans_rpm"][block] = int(fan.group(1))
+    return out
+
+
+
+# --------------------------------------------------------------------------- macOS
+# The same schema read from the Darwin userland. Read-only like the Linux path:
+# sysctl, system_profiler, diskutil and ifconfig only report.
+
+def _darwin_identity():
+    """macOS has no DMI: system_profiler SPHardwareDataType is the identity source."""
+    out = {}
+    try:
+        data = _json_cmd(["system_profiler", "SPHardwareDataType", "-json"], timeout=30)
+        rows = data.get("SPHardwareDataType") or []
+        row = rows[0] if rows else {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        row = {}
+    model_id = str(row.get("machine_model") or "").strip() or (_sysctl("hw.model") or "")
+    name = str(row.get("machine_name") or "").strip()
+    chip = str(row.get("chip_type") or row.get("processor_name") or "").strip()
+    if name and model_id:
+        out["product"] = "%s (%s)" % (name, model_id)
+    elif name or model_id:
+        out["product"] = name or model_id
+    if chip:
+        out["version"] = chip
+    for key, field in (("serial", "serial_number"), ("uuid", "platform_UUID"), ("sku", "model_number")):
+        value = str(row.get(field) or "").strip()
+        if value:
+            out[key] = value
+    if not out.get("serial") or not out.get("uuid"):
+        try:
+            raw = _run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], timeout=20)
+            if not out.get("serial"):
+                m = re.search(r'"IOPlatformSerialNumber"\s*=\s*"([^"]+)"', raw)
+                if m:
+                    out["serial"] = m.group(1)
+            if not out.get("uuid"):
+                m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', raw)
+                if m:
+                    out["uuid"] = m.group(1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if out:
+        out["vendor"] = "Apple"
+    return out
+
+
+def _darwin_usable_memory():
+    """The macOS analogue of /proc/meminfo's MemTotal: memory the OS can manage.
+
+    free + active + inactive + speculative + wired + compressor covers every
+    managed page; hw.memsize stays the fitted capacity (physical_bytes).
+    """
+    try:
+        raw = _run(["vm_stat"], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    wanted = {
+        "Pages free": "free", "Pages active": "active", "Pages inactive": "inactive",
+        "Pages speculative": "speculative", "Pages wired down": "wired",
+        "Pages occupied by compressor": "compressor",
+    }
+    seen = {}
+    for line in raw.splitlines():
+        m = re.match(r'^"?(Pages [^":]+)"?:\s+(\d+)', line)
+        if m and m.group(1).strip() in wanted:
+            seen[wanted[m.group(1).strip()]] = int(m.group(2))
+    if "free" not in seen:
+        return None
+    page = _int_or_none(_sysctl("hw.pagesize")) or 16384
+    total = sum(seen.get(k, 0) for k in ("free", "active", "inactive", "speculative", "wired", "compressor"))
+    return total * page if total > 0 else None
+
+
+def _darwin_compute():
+    model = (_sysctl("machdep.cpu.brand_string") or "").strip() or platform.processor() or platform.machine()
+    cpu = {
+        "model": model,
+        "cores": _int_or_none(_sysctl("hw.physicalcpu")),
+        "threads": _int_or_none(_sysctl("hw.logicalcpu")),
+        # vmx/svm are not reported on Apple silicon; an empty list is the honest reading.
+        "virt": [],
+    }
+    mem = {"total_bytes": None, "physical_bytes": None}
+    fitted = _int_or_none(_sysctl("hw.memsize"))
+    if fitted:
+        mem["physical_bytes"] = fitted
+    usable = _darwin_usable_memory()
+    mem["total_bytes"] = usable if usable else fitted
+    return {"cpu": cpu, "memory": mem}
+
+
+def _darwin_transport(bus):
+    b = (bus or "").lower()
+    if "usb" in b:
+        return "usb"
+    if "sata" in b or "serial ata" in b:
+        return "sata"
+    if "apple fabric" in b:
+        return "apple-fabric"
+    if "thunderbolt" in b:
+        return "thunderbolt"
+    if "pci" in b or "nvme" in b:
+        return "nvme"
+    return b or None
+
+
+def _darwin_smart(info):
+    status = str(info.get("SMARTStatus") or "").strip()
+    if not status:
+        return {"available": False}
+    low = status.lower()
+    health = "PASSED" if low in ("verified", "passed") else ("FAILED" if "fail" in low else "UNKNOWN")
+    return {
+        "available": True,
+        "health": health,
+        "state": None,
+        "temp_c": None,
+        "hours": None,
+        "model": (str(info.get("MediaName") or "").strip() or None),
+        "firmware": None,
+        "prefail": None,
+    }
+
+
+def _darwin_storage():
+    try:
+        listing = _plist_cmd(["diskutil", "list", "-plist"], timeout=30)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"devices": [], "note": "diskutil unavailable"}
+    containers = []
+    for whole in listing.get("AllDisksAndPartitions") or []:
+        stores = {str(s.get("DeviceIdentifier")) for s in (whole.get("APFSPhysicalStores") or [])
+                  if s.get("DeviceIdentifier")}
+        volumes = whole.get("APFSVolumes") or whole.get("Volumes") or []
+        if stores and volumes:
+            containers.append((stores, volumes))
+    disks = []
+    for whole in listing.get("AllDisksAndPartitions") or []:
+        ident = str(whole.get("DeviceIdentifier") or "")
+        if not re.fullmatch(r"disk\d+", ident):
+            continue
+        try:
+            info = _plist_cmd(["diskutil", "info", "-plist", ident], timeout=20)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        # External / ejectable / synthesized disks are not the machine's own storage.
+        if not info.get("Internal") or info.get("Ejectable") or str(info.get("VirtualOrPhysical") or "") == "Virtual":
+            continue
+        partitions = []
+        for part in whole.get("Partitions") or []:
+            pid = str(part.get("DeviceIdentifier") or "")
+            partitions.append({
+                "name": pid or None,
+                "size_bytes": part.get("Size"),
+                "fstype": part.get("Content"),
+                "label": part.get("Name") or part.get("VolumeName") or None,
+                "mountpoints": [part.get("MountPoint")] if part.get("MountPoint") else [],
+            })
+            for stores, volumes in containers:
+                if pid and pid in stores:
+                    for vol in volumes:
+                        partitions.append({
+                            "name": vol.get("DeviceIdentifier") or None,
+                            "size_bytes": vol.get("Size"),
+                            "fstype": "apfs",
+                            "label": vol.get("VolumeName") or vol.get("Name") or None,
+                            "mountpoints": [vol.get("MountPoint")] if vol.get("MountPoint") else [],
+                        })
+        size = info.get("TotalSize") or info.get("IOKitSize") or whole.get("Size")
+        disks.append({
+            "name": ident,
+            "path": "/dev/" + ident,
+            "model": (str(info.get("MediaName") or "").strip() or None),
+            "serial": None,
+            "size_bytes": size,
+            "rotational": not bool(info.get("SolidState")),
+            "transport": _darwin_transport(info.get("BusProtocol") or info.get("PhysicalInterconnect")),
+            "partitions": partitions,
+            "smart": _darwin_smart(info),
+        })
+    return {"devices": disks}
+
+
+def _darwin_wifi_devices():
+    devices = set()
+    try:
+        raw = _run(["networksetup", "-listallhardwareports"], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return devices
+    port = ""
+    for line in raw.splitlines():
+        if line.startswith("Hardware Port:"):
+            port = line.split(":", 1)[1].strip().lower()
+        elif line.startswith("Device:") and ("wi-fi" in port or "airport" in port):
+            devices.add(line.split(":", 1)[1].strip())
+    return devices
+
+
+def _darwin_network():
+    try:
+        raw = _run(["ifconfig", "-a"], timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return {"interfaces": [], "note": "ifconfig unavailable"}
+    skip = ("lo", "utun", "awdl", "llw", "anpi", "ap", "gif", "stf", "bridge", "nan")
+    wifi = _darwin_wifi_devices()
+    nics = []
+    cur = None
+    for line in raw.splitlines():
+        if line and not line[0].isspace():
+            m = re.match(r"^([a-z0-9]+): flags=[0-9a-fA-F]+<([^>]*)>", line)
+            cur = None
+            if not m:
+                continue
+            name, flags = m.group(1), m.group(2).split(",")
+            if name.startswith(skip):
+                continue
+            cur = {
+                "name": name,
+                "mac": None,
+                "state": "up" if "UP" in flags else "down",
+                "driver": None,
+                "pci": None,
+                "wireless": name in wifi,
+                "speed": None,
+                "ipv4": [],
+            }
+            nics.append(cur)
+        elif cur is not None:
+            text = line.strip()
+            if text.startswith("ether "):
+                cur["mac"] = text.split()[1]
+            elif text.startswith("inet "):
+                cur["ipv4"].append(text.split()[1])
+            elif text.startswith("status: "):
+                cur["state"] = "up" if "active" in text else "down"
+    return {"interfaces": nics, "hostname": socket.gethostname()}
+
+
+def _darwin_gpu():
+    out = {"igpu": [], "dgpu": []}
+    try:
+        data = _json_cmd(["system_profiler", "SPDisplaysDataType", "-json"], timeout=30)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return out | {"note": "system_profiler unavailable"}
+    for gpu in data.get("SPDisplaysDataType") or []:
+        model = str(gpu.get("sppci_model") or "").strip()
+        if not model:
+            name = str(gpu.get("_name") or "")
+            if name.startswith("kHW_"):
+                continue
+            model = name
+        if not model:
+            continue
+        vendor_raw = str(gpu.get("spdisplays_vendor") or gpu.get("sppci_vendor") or "").lower()
+        vendor = ("apple" if "apple" in vendor_raw else "intel" if "intel" in vendor_raw else
+                  "amd" if ("amd" in vendor_raw or "ati" in vendor_raw) else
+                  "nvidia" if "nvidia" in vendor_raw else "other")
+        entry = {"description": model, "pci_id": None, "vendor": vendor}
+        if vendor in ("amd", "nvidia"):
+            out["dgpu"].append(entry)
+        else:
+            out["igpu"].append(entry)
+    return out
+
+
+def _darwin_firmware():
+    out = {"mode": "apple-boot" if platform.machine() in ("arm64", "arm64e") else "uefi",
+           "secure_boot": None, "tpm": None}
+    try:
+        raw = _run(["system_profiler", "SPiBridgeDataType"], timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        raw = ""
+    m = re.search(r"Secure Boot:\s*([^\n]+)", raw)
+    if m:
+        policy = m.group(1).strip()
+        out["secure_boot_policy"] = policy
+        out["secure_boot"] = True if "full security" in policy.lower() else (False if policy else None)
+    m = re.search(r"Firmware Version:\s*([^\n]+)", raw)
+    if m:
+        out["version"] = m.group(1).strip()
+    m = re.search(r"System Integrity Protection:\s*([^\n]+)", raw)
+    if m:
+        out["sip"] = m.group(1).strip().lower() == "enabled"
+    m = re.search(r"Signed System Volume:\s*([^\n]+)", raw)
+    if m:
+        out["signed_system_volume"] = m.group(1).strip().lower() == "enabled"
     return out
 
 

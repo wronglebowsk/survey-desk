@@ -28,7 +28,12 @@ const SAMPLES = [
   {
     file: "m1-mini.json",
     name: "m1-mini",
-    note: "macOS — the collector read almost nothing: the could-not-tell case",
+    note: "Mac mini M1 (macOS) · 8 cores · 8 GiB unified memory · 256 GB SSD · Apple M1 GPU",
+  },
+  {
+    file: "partial.json",
+    name: "partial",
+    note: "a survey whose readings all failed: the could-not-tell case",
   },
 ];
 
