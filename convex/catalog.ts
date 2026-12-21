@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import { CATALOG_SEED } from "./catalogData";
 
 export const list = query({
@@ -31,8 +31,8 @@ export const list = query({
   },
 });
 
-/** Idempotent: upserts the seed catalog entries by slug. */
-export const seed = mutation({
+/** Idempotent: upserts the seed catalog entries by slug (CLI / internal only). */
+export const seed = internalMutation({
   args: {},
   handler: async (ctx) => {
     const existing = await ctx.db.query("catalog").collect();

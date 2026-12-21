@@ -5,7 +5,7 @@
  * is stored with every survey so the verdict is complete before any model is
  * added; a visitor's own model can redraft it in prose via `desk.explain`.
  */
-import type { MachineSpec } from "./assess";
+import type { MachineSpec, StackBudget } from "./assess";
 
 export type DeskContext = {
   id: string;
@@ -14,9 +14,9 @@ export type DeskContext = {
   spec: MachineSpec;
   unread: string[];
   unmeasured: string[];
-  fits: Array<{ slug: string; name: string; needs: string; replaces: string[]; gpu?: string | null }>;
-  misses: Array<{ slug: string; name: string; needs: string; why: string[]; gpu?: string | null }>;
-  unknown: Array<{ slug: string; name: string; needs: string; unknown: string[]; gpu?: string | null }>;
+  fits: Array<{ slug: string; name: string; needs: string; depends: string[]; replaces: string[]; gpu?: string | null }>;
+  misses: Array<{ slug: string; name: string; needs: string; replaces: string[]; why: string[]; gpu?: string | null }>;
+  unknown: Array<{ slug: string; name: string; needs: string; replaces: string[]; unknown: string[]; gpu?: string | null }>;
   plan: Array<{
     slug: string;
     name: string;
@@ -27,6 +27,8 @@ export type DeskContext = {
     gpu?: string | null;
     story?: string;
   }>;
+  stack?: string[];
+  budget?: StackBudget;
   examples: Array<{ name: string; sentence: string }>;
   counts: { catalog: number; fits: number; misses: number; unknown: number };
 };
@@ -60,7 +62,7 @@ export function templateNarrative(c: DeskContext): string {
     return (
       `${specLine} None of the ${n.catalog} apps in the catalog could be judged: ` +
       `each needs a reading of ${need}, and this survey does not have one. ` +
-      `That is a missing reading, not a no — re-run the survey on a Linux box to fill it in.`
+      `That is a missing reading, not a no — re-run the collector on the machine to fill it in.`
     );
   }
 

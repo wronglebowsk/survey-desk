@@ -17,6 +17,7 @@ import type * as http from "../http.js";
 import type * as lib_assess from "../lib/assess.js";
 import type * as lib_template from "../lib/template.js";
 import type * as surveys from "../surveys.js";
+import type * as usage from "../usage.js";
 
 import type {
   ApiFromModules,
@@ -34,6 +35,7 @@ declare const fullApi: ApiFromModules<{
   "lib/assess": typeof lib_assess;
   "lib/template": typeof lib_template;
   surveys: typeof surveys;
+  usage: typeof usage;
 }>;
 
 /**

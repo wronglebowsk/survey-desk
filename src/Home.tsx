@@ -1,49 +1,66 @@
-import { useRef, useState } from "react";
-import { useMutation } from "convex/react";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { navigate } from "./router";
-import { errText, type Config } from "./types";
+import { errText } from "./types";
+
+function makeSessionToken(): string {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 const SAMPLES = [
   {
+    file: "old-mini.json",
+    name: "old-mini",
+    note: "4-core specimen · 4 GiB RAM · 64 GB SSD · GPU unread (all 3 buckets)",
+  },
+  {
     file: "n100.json",
     name: "n100",
-    note: "4-core mini PC · 16 GiB RAM · 512 GB SSD · iGPU",
-  },
-  {
-    file: "hp3070.json",
-    name: "hp3070",
-    note: "8-core laptop · 60 GiB RAM · 2 TB NVMe · RTX 3070 Mobile",
-  },
-  {
-    file: "258v.json",
-    name: "258v",
-    note: "8-core Lunar Lake laptop · 31 GiB RAM · 1 TB NVMe · Arc 140V",
-  },
-  {
-    file: "12900hk.json",
-    name: "12900hk",
-    note: "14-core gateway box · 62 GiB RAM · 2 TB SSD + 1 TB NVMe · iGPU",
-  },
-  {
-    file: "desktop.json",
-    name: "desktop",
-    note: "Windows 11 desktop · 16-core i9-12900K · 64 GiB RAM · 4 NVMe SSDs · RTX 5070 Ti",
+    note: "4-core mini PC · 16 GiB RAM · 512 GB SSD · Intel UHD iGPU",
   },
   {
     file: "m1-mini.json",
     name: "m1-mini",
-    note: "Mac mini M1 (macOS) · 8 cores · 8 GiB unified memory · 256 GB SSD · Apple M1 GPU",
+    note: "Mac mini M1 (macOS) · 8 cores · 8 GiB unified · 251 GB SSD · Apple M1",
+  },
+  {
+    file: "hp3070.json",
+    name: "hp3070",
+    note: "8-core laptop · 60 GiB RAM · 2 TB NVMe · RTX 3070 Mobile (8 GiB)",
+  },
+  {
+    file: "258v.json",
+    name: "258v",
+    note: "8-core Lunar Lake laptop · 31 GiB RAM · 1 TB NVMe · Intel Arc 140V",
+  },
+  {
+    file: "12900hk.json",
+    name: "12900hk",
+    note: "14-core gateway box · 62 GiB RAM · 2 TB SSD + 1 TB NVMe · Iris Xe",
+  },
+  {
+    file: "desktop.json",
+    name: "desktop",
+    note: "Windows 11 desktop · 16-core i9-12900K · 64 GiB RAM · RTX 5070 Ti (15.9 GiB)",
   },
   {
     file: "partial.json",
     name: "partial",
-    note: "a survey whose readings all failed: the could-not-tell case",
+    note: "all readings failed — the could-not-tell case",
   },
 ];
 
-export default function Home(props: { siteUrl: string; config: Config | undefined }) {
+export default function Home(props: { siteUrl: string }) {
   const create = useMutation(api.surveys.create);
+  const [sessionToken] = useState(() => makeSessionToken());
+  const incoming = useQuery(api.surveys.bySession, { token: sessionToken });
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,8 +68,19 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
   const [copied, setCopied] = useState(false);
+  const [osTab, setOsTab] = useState<"unix" | "win">("unix");
 
-  const oneLiner = `curl -fsSL ${window.location.origin}/collect.py | python3 - --stdout | curl -fsS -X POST -H 'content-type: application/json' --data-binary @- ${props.siteUrl}/survey`;
+  useEffect(() => {
+    if (incoming?.id) {
+      navigate(`/s/${incoming.id}`);
+    }
+  }, [incoming?.id]);
+
+  const surveyUrl = `${props.siteUrl}/survey?session=${sessionToken}`;
+  const oneLiner =
+    osTab === "unix"
+      ? `curl -fsSL ${window.location.origin}/collect.py | python3 - --stdout | curl -fsS -X POST -H 'content-type: application/json' --data-binary @- "${surveyUrl}"`
+      : `$s = (irm ${window.location.origin}/collect.py | python - --stdout) | Out-String; irm -Method Post -ContentType 'application/json' -Body $s "${surveyUrl}"`;
 
   async function ingest(text: string, source: "upload" | "paste", label?: string) {
     setError(null);
@@ -144,8 +172,8 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
         >
           <h2>Drop a survey.json</h2>
           <p className="muted">
-            The file a survey stick writes — or <code>hermes denstead survey --live</code> on a
-            running box.
+            Any <code>survey.json</code> written by the collector script (or a Denstead survey
+            stick).
           </p>
           <input
             ref={fileRef}
@@ -177,25 +205,54 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
         </div>
 
         <div className="card">
-          <h2>Survey a Linux box in one line</h2>
+          <div className="card-head">
+            <h2>Survey any machine in one line</h2>
+            <div className="os-tabs" role="tablist" aria-label="Operating system">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={osTab === "unix"}
+                className={`os-tab ${osTab === "unix" ? "on" : ""}`}
+                onClick={() => setOsTab("unix")}
+              >
+                Linux / macOS
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={osTab === "win"}
+                className={`os-tab ${osTab === "win" ? "on" : ""}`}
+                onClick={() => setOsTab("win")}
+              >
+                Windows
+              </button>
+            </div>
+          </div>
           <p className="muted">
-            Runs the read-only collector, posts the JSON, prints a verdict link.
+            Runs the read-only stdlib collector, posts the JSON, and opens the verdict right here.
           </p>
           <pre className="snippet">
             <code>{oneLiner}</code>
           </pre>
-          <button className="btn" onClick={() => void copy()}>
-            {copied ? "Copied" : "Copy command"}
-          </button>
+          <div className="row">
+            <button className="btn" onClick={() => void copy()}>
+              {copied ? "Copied" : "Copy command"}
+            </button>
+            <span className="live-pill" title="This tab is subscribed to your one-liner session via Convex">
+              <span className="live-dot" />
+              Listening for terminal…
+            </span>
+          </div>
           <p className="fineprint">
-            The collector only reads (<code>/proc</code>, <code>lsblk</code>, <code>lspci</code>,{" "}
-            <code>dmidecode</code>) and writes nothing but stdout. Nothing is changed on the box.
+            Read-only by construction — Linux (<code>/proc</code>, <code>lsblk</code>,{" "}
+            <code>lspci</code>), macOS (<code>sysctl</code>, <code>system_profiler</code>,{" "}
+            <code>diskutil</code>), Windows (PowerShell CIM, no admin). Writes nothing but stdout.
           </p>
         </div>
 
         <div className="card samples">
-          <h2>Try a real survey</h2>
-          <p className="muted">Collected from my own fleet with the same collector.</p>
+          <h2>Try a survey</h2>
+          <p className="muted">Six real fleet captures (Linux, macOS, Windows) plus two specimens.</p>
           <ul className="sample-list">
             {SAMPLES.map((s) => (
               <li key={s.file}>
@@ -247,10 +304,10 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
           <li>
             <strong>Tell it what you want.</strong> The verdict lands you in the desk: say what this
             machine should become — a photo library, a Minecraft server, a VPN you can reach home
-            from — or ask for suggestions from the readings. Add a model — any OpenAI-compatible
-            endpoint, your key in your own browser — and a Mastra agent wires your goal to the
-            catalog with tools over the same facts; without one the verdict, the suggestions and
-            the buckets below still stand.
+            from — or ask it to suggest and build a stack. A Mastra agent maps your goal to the
+            catalog, validates the RAM/disk/core budget via Convex mutations, and writes a markdown
+            install plan for your local agent. Works right away on the demo model, or plug in your
+            own OpenAI-compatible endpoint.
           </li>
         </ol>
       </section>

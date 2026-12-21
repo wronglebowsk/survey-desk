@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "collector": "denstead-survey/0.1",
+  "generated_at": "2026-12-21T05:30:00+00:00",
+  "kernel": "6.8.0-generic",
+  "identity": {
+    "vendor": "Specimen",
+    "product": "Compact 4 GiB Mini PC (unreadable GPU)",
+    "version": "1.0",
+    "chassis": "3"
+  },
+  "compute": {
+    "cpu": {
+      "model": "Intel(R) Celeron(R) J4125 CPU @ 2.00GHz",
+      "cores": 4,
+      "threads": 4,
+      "virt": [
+        "vmx"
+      ]
+    },
+    "memory": {
+      "total_bytes": 3972844748,
+      "physical_bytes": 4294967296
+    }
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "sda",
+        "path": "/dev/sda",
+        "model": "64GB eMMC / SATA SSD",
+        "size_bytes": 64000000000,
+        "rotational": false,
+        "transport": "sata",
+        "partitions": [
+          {
+            "name": "sda1",
+            "size_bytes": 536870912,
+            "fstype": "vfat",
+            "label": null,
+            "mountpoints": [
+              "/boot/efi"
+            ]
+          },
+          {
+            "name": "sda2",
+            "size_bytes": 63460000000,
+            "fstype": "ext4",
+            "label": null,
+            "mountpoints": [
+              "/"
+            ]
+          }
+        ],
+        "smart": {
+          "available": true,
+          "health": "PASSED",
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": null,
+          "firmware": null,
+          "prefail": null
+        }
+      }
+    ]
+  },
+  "network": {
+    "interfaces": [
+      {
+        "name": "eth0",
+        "mac": null,
+        "state": "UP",
+        "driver": "r8169",
+        "pci": null,
+        "wireless": false,
+        "speed": 1000,
+        "ipv4": [
+          "192.168.1.50"
+        ]
+      }
+    ]
+  },
+  "gpu": {
+    "igpu": [],
+    "dgpu": [],
+    "note": "lspci unavailable"
+  },
+  "firmware": {
+    "mode": "uefi",
+    "secure_boot": false,
+    "tpm": null
+  },
+  "sensors": {
+    "temps_c": {},
+    "fans_rpm": {}
+  },
+  "errors": []
+}

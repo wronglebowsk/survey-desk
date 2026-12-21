@@ -6,31 +6,27 @@ Built for [Build Break 2026](https://buildbreak.sh). Live at **https://surveydes
 
 ![Survey Desk home](docs/screenshots/home.png)
 
-A survey goes in. A verdict comes out: what the machine can run, what misses by
-exactly how much, what nobody measured yet, and what to run first. Then you tell
-it what you want — or ask for suggestions — and the answers come from the same
-measured facts, never from a guess. Add services to the machine and the desk
-keeps a running RAM/disk/core budget, refuses what would run out, and hands you
-a markdown install plan for an agent.
+A survey goes in — dropped as a file, pasted, or streamed straight from a terminal into an open browser tab via Convex realtime. A verdict comes out: what the machine can run, what misses by exactly how much, what nobody measured yet, and what to run first. Tell the Mastra desk clerk what you want the machine to do and it maps your goal to the 50-service catalog, builds the machine's live stack with validated RAM/disk/core budget meters, and hands you a markdown install plan for your local agent.
 
 ## What it does
 
 | Step | What happens |
 |---|---|
-| **Survey** | Drop a `survey.json` (the file a survey stick writes, or the output of the one-line collector), paste JSON, or click one of the real fleet surveys. |
-| **Assess** | The verdict is computed in code against a 44-service catalog across 13 household categories, in realtime, from the survey's measured sections. |
-| **Explain** | Every survey gets a baseline verdict narrative assembled in code from the measured facts. Add a model (your own) and a Mastra agent redrafts it in plain prose. |
-| **Stack** | Add services to the machine — the desk keeps the running budget (RAM, disk, largest core ask), refuses an addition that would run out with the reason, and writes a markdown install plan (order, needs, dependencies, upstream links, budget) to hand to an agent. |
-| **Ask** | "Can it run Immich?" "What should I run first?" After you add a model, the Mastra clerk answers through tools over the same facts: `machine_facts`, `catalog_fit`, `run_plan`. |
+| **Survey** | Drop a `survey.json`, paste JSON, run the one-line collector on Linux, macOS, or Windows (auto-opens the verdict in your listening browser tab), or try one of the 8 bundled surveys. |
+| **Assess** | The verdict is computed in code against a 50-service catalog across 13 household categories, in realtime, from the survey's measured sections. |
+| **Explain** | Every survey gets a baseline verdict narrative assembled in code from the measured facts. Click **Redraft with AI** (or connect your own model) and a Mastra agent redrafts it in plain prose. |
+| **Stack** | Add services manually — or let the Mastra clerk build the stack from your goal. Convex validates fit and running RAM/disk/core budget transactionally, refuses what would run out with both sides of the gap, and writes a copyable markdown install plan for an agent. |
+| **Ask** | *"I want a photo library and Minecraft — build my stack."* The Mastra clerk keeps conversation history and calls tools over the same measured facts: `machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, and `add_to_stack`. |
 
 ### Three buckets, never two
 
 - **Fits** — every prerequisite was measured and met.
 - **Close but not a fit** — measured and not met, with both sides of the gap:
-  *"needs 4 GiB RAM, this machine has 2.00 GiB"*.
+  *"needs 16 GiB RAM, this machine has 4.00 GiB"* or *"needs a NVIDIA GPU with 6 GiB VRAM for real-time speech transcription; this machine has UHD Graphics"*.
 - **Could not tell** — a prerequisite was not measured. That is a missing
-  reading, **not a no**. A survey that read almost nothing (the bundled
-  `partial` sample) lands all 44 services here instead of claiming any of them fail.
+  reading, **not a no**. The `old-mini` specimen lights up all three buckets at
+  once (39 fit, 10 miss, 1 could not tell — Sunshine, because GPU was not
+  measured), and the `partial` sample lands all 50 services here.
 
 The rules behind that live in `convex/lib/assess.ts` (ported from my local-first
 project Denstead):
@@ -48,45 +44,29 @@ project Denstead):
 - `describe()` and `requirement()` label every number and print unmeasured
   values as `not measured`.
 
-![Verdict — n100](docs/screenshots/verdict-n100.png)
+![Verdict — n100 with Mastra stack builder](docs/screenshots/verdict-n100.png)
 
-## Bring your own model — a model is required
+## Models: works out of the box + bring your own
 
-Survey Desk does not ship a model, and there is no "use the site's model"
-option. The verdict (buckets, role examples, plan) and the baseline narrative
-are computed in code; the agent — the model-drafted verdict and "Ask the desk" —
-requires a model the visitor adds.
+The live deployment includes a **rate-limited demo model** (8 calls per survey / 80 per hour, tracked in Convex's `demoUsage` table) so visitors can try the Mastra clerk and stack builder immediately on click #1 with zero setup.
 
-1. **Add a model** — the model chip in the header ("add a model") opens the
-   panel: base URL, model name, API key (optional). Any OpenAI-compatible
-   endpoint works (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama, LM Studio…).
-   The key stays in `localStorage` and is sent with each request to the Convex
-   action for that one call; it is never stored in the database.
-2. **Reachable from the cloud** — the Convex action calls your endpoint from
-   Convex's cloud, so the endpoint must be reachable from the public internet.
-   A LAN model needs a tunnel in front of it: `scripts/llm-proxy.mjs` adds a
-   bearer-token gate, and a Cloudflare Tunnel (or similar) exposes it.
-3. **Before a model is added** — the verdict page still shows everything
-   computed in code: the three buckets, the plan, role examples, and the
-   baseline narrative (stamped `code draft`). "Ask the desk" is gated behind
-   an "Add a model" button, and adding one triggers `desk.explain` once to
-   redraft the narrative in prose.
+You can override it at any time with your own endpoint:
 
-The model never emits a number: figures come from tool output / the assessment,
-and each answer is stamped with the model that wrote it (`template` for the
-code-drafted baseline narrative).
+1. **Bring your own model** — click the model chip in the header to enter a public `https://` OpenAI-compatible base URL, model name, and optional API key (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama behind a tunnel…).
+   The key stays in `localStorage` and is sent per request to the Convex action — never written to the database.
+2. **HTTPS & SSRF validation** — `validateModelBaseUrl` (`convex/lib/assess.ts`) requires `https://` and blocks loopback, private LAN, and cloud metadata hosts. For a LAN model, put `scripts/llm-proxy.mjs` behind a Cloudflare Tunnel (or similar).
+3. **Deterministic core** — the model never emits a number: figures come from tool output and `assess.ts`, and every answer is stamped with the model that wrote it (`template` for the code-drafted baseline narrative).
 
 ## Partner stack
 
 | Partner | What it does here | Evidence |
 |---|---|---|
-| **Convex** | Schema, reactive verdicts, HTTP endpoint, node actions | `convex/schema.ts`, `convex/surveys.ts`, `convex/chat.ts`, `convex/catalog.ts`, `convex/http.ts` |
-| **Mastra** | Agent runtime + tools for the verdict narrative and the desk clerk | `convex/desk.ts` (`@mastra/core/agent`, `@mastra/core/tools`, `createTool`, zod schemas) |
-| **Sentry** | React error boundary / context / spans and node-action exception capture — **inert until a DSN is set** | `src/main.tsx`, `src/Verdict.tsx`, `convex/desk.ts` |
+| **Convex** | Schema, indexes, reactive verdicts & live terminal-to-browser handoff (`bySession`), transactional stack budget validation (`setStack`), demo rate limiting (`demoUsage`), HTTP endpoint (`POST /survey`), `"use node"` actions | `convex/schema.ts`, `convex/surveys.ts`, `convex/usage.ts`, `convex/chat.ts`, `convex/catalog.ts`, `convex/http.ts`, `convex/config.ts` |
+| **Mastra** | Agent runtime + 5 tools (`machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, `add_to_stack`) for narrative redrafts and multi-turn goal-to-stack planning | `convex/desk.ts` (`@mastra/core/agent`, `@mastra/core/tools`, `createTool`, zod schemas) |
+| **Sentry** | React error boundary / survey context and node-action exception capture — **inert until a DSN is set** | `src/main.tsx`, `src/Verdict.tsx`, `convex/desk.ts` |
 
-Convex features used: schema, indexes, queries, mutations, actions,
-`"use node"` actions, internal queries/mutations, HTTP actions, realtime
-subscriptions.
+Convex features used: schema, indexes, queries, mutations, internal mutations, actions,
+`"use node"` actions, HTTP actions, realtime subscriptions.
 
 ## Run it locally
 
@@ -95,24 +75,28 @@ git clone https://github.com/wronglebowsk/survey-desk
 cd survey-desk
 npm install
 
-# Convex: this creates or selects a dev deployment and writes .env.local
-npx convex dev --once
+# Convex: creates or selects a dev deployment and writes .env.local
+npx convex dev --once --typecheck enable
 npx convex run catalog:seed
+
+# Optional: configure a deployment demo model (or bring your own in the UI)
+npx convex env set LLM_BASE_URL https://<your-endpoint>/v1
+npx convex env set LLM_MODEL <model-id>
+npx convex env set LLM_API_KEY <token>
 
 # Frontend
 npm run dev
 ```
 
-There is no server-side model to configure. Open the app, click **add a model**
-in the header, and enter an OpenAI-compatible endpoint. For a LAN model, run
+For a LAN model, run
 `TARGET_URL=http://192.168.1.12:8080 PROXY_TOKEN=<token> PORT=8901 node scripts/llm-proxy.mjs`
-behind a tunnel and use the tunnel URL as the base URL.
+behind a tunnel and point `LLM_BASE_URL` (or the header panel) at the tunnel's `https://.../v1` URL.
 
 ### Tests
 
 ```bash
-npm test          # 26 tests: assessment core, baseline narrative, Convex functions
-npx tsc -b        # frontend types
+npm test                                   # 57 tests: assessment core, catalog, samples, Convex functions
+npx tsc -b                                 # frontend types
 npx convex dev --once --typecheck enable   # convex function types
 ```
 
@@ -120,7 +104,7 @@ npx convex dev --once --typecheck enable   # convex function types
 
 ```bash
 # 1. Convex production deployment + env
-npx convex deploy --typecheck enable
+npx convex deploy --typecheck enable --yes
 npx convex env set --prod APP_URL https://surveydesk.suchprotech.com
 npx convex run --prod catalog:seed
 
@@ -136,11 +120,14 @@ npx wrangler deploy
 | Name | Where | Purpose |
 |---|---|---|
 | `APP_URL` | Convex deployment | base URL returned by the one-liner endpoint |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Convex deployment | optional rate-limited demo model (visitors can always override with BYO) |
 | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | Vite build | Convex client + HTTP actions endpoints |
 | `VITE_SENTRY_DSN`, `SENTRY_DSN` | Vite build / Convex | enable Sentry (off when unset) |
 | `TARGET_URL`, `PROXY_TOKEN`, `PORT` | `scripts/llm-proxy.mjs` | bearer-token gate in front of a LAN model |
 
-## One-line survey from any Linux box
+## One-line survey from any machine (Linux, macOS, or Windows)
+
+**Linux / macOS:**
 
 ```bash
 curl -fsSL https://surveydesk.suchprotech.com/collect.py \
@@ -149,50 +136,51 @@ curl -fsSL https://surveydesk.suchprotech.com/collect.py \
       https://tangible-nightingale-848.convex.site/survey
 ```
 
-Returns `{"id": "...", "url": "https://surveydesk.suchprotech.com/s/..."}`.
-The collector is stdlib-only and read-only by construction — on Linux it reads
-`/proc`, `lsblk`, `lspci`, `dmidecode`, `smartctl`; on macOS it reads `sysctl`,
-`system_profiler`, `diskutil`, `ifconfig`, `networksetup`; on Windows it reads
-PowerShell CIM (`Win32_*`, `Get-PhysicalDisk`/`Get-Partition`, `Get-NetAdapter`),
-`tpmtool` and the Secure Boot registry state (no admin needed) — and writes
-nothing but stdout.
+**Windows (PowerShell, no admin needed):**
+
+```powershell
+$s = (irm https://surveydesk.suchprotech.com/collect.py | python - --stdout) | Out-String
+irm -Method Post -ContentType 'application/json' -Body $s 'https://tangible-nightingale-848.convex.site/survey'
+```
+
+Returns `{"id": "...", "url": "https://surveydesk.suchprotech.com/s/..."}` — and when copied from the Home page (which appends `?session=<token>`), your open browser tab automatically navigates straight to the verdict via Convex's `surveys.bySession` realtime query.
+
+The collector is stdlib-only and read-only by construction — on Linux it reads `/proc`, `lsblk`, `lspci`, `dmidecode`, `smartctl`; on macOS it reads `sysctl`, `system_profiler`, `diskutil`, `ifconfig`, `networksetup`; on Windows it reads PowerShell CIM (`Win32_*`, `Get-PhysicalDisk`/`Get-Partition`, `Get-NetAdapter`), `tpmtool`, and the Secure Boot registry state — and writes nothing but stdout.
 
 ## Repo map
 
 ```
 convex/
-  schema.ts        surveys, catalog, messages
-  lib/assess.ts    assessment core (three buckets, units, evidence rules)
+  schema.ts        surveys (by_created, by_session), catalog (by_slug), messages, demoUsage
+  lib/assess.ts    assessment core (three buckets, GPU matching, stack budget/closure, URL validation)
   lib/template.ts  baseline verdict narrative assembled in code from measured facts
-  surveys.ts       create/ingest (stores baseline narrative), verdict, context, setStack, setRole, setNarrative
-  catalog.ts       list, seed (44 entries), lexical search ("Google Photos" → Immich)
-  catalogData.ts   44 catalog entries (requirements, replaces, depends, requires)
-  desk.ts          "use node": Mastra explain (redraft narrative) + ask (tools, timeouts); model required per request
+  surveys.ts       create/ingest, bySession (live handoff), verdict, context, setStack, setNarrative
+  usage.ts         per-survey + hourly rate limiter for the built-in demo model
+  catalog.ts       list, internal seed (50 entries), lexical search ("Google Photos" → Immich)
+  catalogData.ts   50 catalog entries across 13 categories (requirements, gpuNeeds, replaces, depends, requires)
+  desk.ts          "use node": Mastra explain + multi-turn ask with 5 tools (incl. add_to_stack)
   chat.ts          message list + append
-  config.ts        what this deployment has (names only, never keys)
-  http.ts          POST /survey, GET /health
+  config.ts        what this deployment has switched on (names only, never keys)
+  http.ts          POST /survey (?session=), GET /health
 src/
   App.tsx, Home.tsx, Verdict.tsx, Catalog.tsx, ModelPanel.tsx, router.tsx, model.ts
 public/
-  collect.py       survey collector (from Denstead, MIT)
-  samples/         six real machine surveys (Linux, macOS, Windows) and a partial (could-not-tell) sample
+  collect.py       multi-OS read-only survey collector (Linux, macOS, Windows; from Denstead, MIT)
+  samples/         6 real fleet surveys (Linux, macOS, Windows) + old-mini (all 3 buckets) + partial
 scripts/
   llm-proxy.mjs    bearer-token gate for a LAN model
-  screenshots.mjs  Playwright capture of the flows
-tests/             vitest: assessment, baseline narrative, convex-test functions
+  screenshots.mjs  Playwright capture + live handoff & Mastra stack-builder verification
+tests/             57 vitest tests: assessment, catalog, samples, convex-test functions
 ```
 
 ## Attribution
 
-The survey collector (`public/collect.py`), the catalog data and the assessment
-rules are ported from **Denstead** — my own local-first homelab project (MIT,
-Python/Hermes). Survey Desk is a new, separate, cloud-native app: TypeScript on
-Convex, a web UI, an agent, and a hosted catalog. The collector is reused as-is.
+The Linux survey collector base (`public/collect.py`), the initial 13 catalog entries, and the assessment rules are ported from **Denstead** — my own local-first homelab project (MIT, Python/Hermes). Survey Desk is a new, separate, cloud-native app built for Build Break: TypeScript on Convex, a React 19 web UI, a Mastra stack-building agent, live terminal-to-browser handoff, macOS/Windows collector branches, GPU VRAM/vendor rules, and a 50-service hosted catalog.
 
-## What is not here yet
+## Planned next (Week 2+)
 
-- **Firecrawl** catalog growth ("paste a docs URL → draft catalog entry") — planned; no key yet.
-- **Daytona** "digital twin": create a sandbox sized like the surveyed machine and test the plan — planned; no key yet.
-- **AssemblyAI** voice role drafting, **Supermemory** fleet memory, **WorkOS** shared custody — discussed, not built.
+- **Firecrawl** catalog growth ("paste any self-hosted app's docs URL → extract requirements into the live catalog").
+- **Daytona** "digital twin": create a sandbox sized to the surveyed machine's CPU/RAM/disk and dry-run the stack install plan.
+- **Sentry** live DSN wiring on production.
 
-Screenshots: `docs/screenshots/`.
+Screenshots: `docs/screenshots/` (including `verdict-old-mini.png` for all three buckets and `verdict-ask.png` for live Mastra stack building).

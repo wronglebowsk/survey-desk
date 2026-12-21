@@ -26,21 +26,9 @@ function isObj(v: unknown): v is Record<string, any> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Stable identity for a machine: firmware UUID, then serial, then the measured shape. */
-export function machineKeyOf(raw: Record<string, any>): string {
-  const id = isObj(raw?.identity) ? raw.identity : {};
-  if (id.uuid) return "uuid:" + String(id.uuid);
-  if (id.serial) return "serial:" + String(id.serial);
-  const spec = machine(raw);
-  const basis = JSON.stringify([
-    raw?.compute?.cpu?.model ?? null,
-    raw?.compute?.memory?.total_bytes ?? null,
-    spec.diskGb,
-    spec.cores,
-  ]);
-  let h = 5381;
-  for (let i = 0; i < basis.length; i++) h = ((h * 33) ^ basis.charCodeAt(i)) >>> 0;
-  return "spec:" + h.toString(16);
+function sanitizeSession(token: string | undefined): string | undefined {
+  const t = String(token ?? "").trim();
+  return /^[a-zA-Z0-9_-]{8,64}$/.test(t) ? t : undefined;
 }
 
 function toEntry(doc: Doc<"catalog">): CatalogEntry {
@@ -85,11 +73,18 @@ function buildDeskContext(
   raw: any,
   unread: string[],
   entries: CatalogEntry[],
+  currentStack: string[] = [],
 ): DeskContext {
   const spec = machine(raw);
   const v = verdictOf(raw, entries);
   const plan = buildPlan(v);
   const ex = examples(v);
+  const fitBySlug = new Map(v.fits.map((e) => [e.slug, e]));
+  const stackEntries = orderStack(
+    [...new Set(currentStack)]
+      .map((s) => fitBySlug.get(s))
+      .filter((e): e is AssessedEntry => Boolean(e)),
+  );
   return {
     id,
     label,
@@ -101,6 +96,7 @@ function buildDeskContext(
       slug: e.slug,
       name: e.name,
       needs: requirement(e),
+      depends: e.depends,
       replaces: e.replaces,
       gpu: e.gpuAdvice?.text ?? null,
     })),
@@ -108,6 +104,7 @@ function buildDeskContext(
       slug: e.slug,
       name: e.name,
       needs: requirement(e),
+      replaces: e.replaces,
       why: e.why,
       gpu: e.gpuAdvice?.text ?? null,
     })),
@@ -115,6 +112,7 @@ function buildDeskContext(
       slug: e.slug,
       name: e.name,
       needs: requirement(e),
+      replaces: e.replaces,
       unknown: e.unknown,
       gpu: e.gpuAdvice?.text ?? null,
     })),
@@ -128,6 +126,8 @@ function buildDeskContext(
       gpu: e.gpuAdvice?.text ?? null,
       story: planStory(e, v),
     })),
+    stack: stackEntries.map((e) => e.slug),
+    budget: stackBudget(spec, stackEntries),
     examples: ex.map((e) => ({ name: e.name, sentence: e.sentence })),
     counts: {
       catalog: entries.length,
@@ -140,16 +140,22 @@ function buildDeskContext(
 
 async function insertSurvey(
   ctx: MutationCtx,
-  args: { raw: any; source: "upload" | "paste" | "demo" | "collector"; label?: string },
+  args: {
+    raw: any;
+    source: "upload" | "paste" | "demo" | "collector";
+    label?: string;
+    sessionToken?: string;
+  },
 ): Promise<Id<"surveys">> {
   validateSurvey(args.raw);
   const spec = machine(args.raw);
   const unread = unreadSections(args.raw);
   const label = args.label?.trim().slice(0, 80) || undefined;
+  const sessionToken = sanitizeSession(args.sessionToken);
   const id = await ctx.db.insert("surveys", {
     label,
     source: args.source,
-    machineKey: machineKeyOf(args.raw),
+    sessionToken,
     schemaVersion: 1,
     raw: args.raw,
     headline: describe(spec),
@@ -157,8 +163,8 @@ async function insertSurvey(
     createdAt: Date.now(),
   });
   // Baseline narrative is assembled in code from the measured facts, so every
-  // verdict is complete the moment it is stored. A visitor's own model can
-  // redraft it in prose via `desk.explain`; the site ships no model.
+  // verdict is complete the moment it is stored. The Mastra agent can redraft
+  // it in prose via `desk.explain`.
   const entries = await entriesOf(ctx);
   const dctx = buildDeskContext(id, label ?? null, args.raw, unread, entries);
   await ctx.db.patch(id, { narrative: templateNarrative(dctx), narrativeBy: "template" });
@@ -182,9 +188,25 @@ export const ingest = internalMutation({
     raw: v.any(),
     source: v.union(v.literal("upload"), v.literal("paste"), v.literal("demo"), v.literal("collector")),
     label: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     return await insertSurvey(ctx, args);
+  },
+});
+
+/** Live handoff: a browser waiting on a one-liner token flips to the verdict as soon as POST /survey lands. */
+export const bySession = query({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const token = sanitizeSession(args.token);
+    if (!token) return null;
+    const doc = await ctx.db
+      .query("surveys")
+      .withIndex("by_session", (q) => q.eq("sessionToken", token))
+      .order("desc")
+      .first();
+    return doc ? { id: doc._id } : null;
   },
 });
 
@@ -195,14 +217,6 @@ export const setNarrative = internalMutation({
       narrative: args.narrative.slice(0, 2000),
       narrativeBy: args.by.slice(0, 80),
     });
-  },
-});
-
-export const setRole = mutation({
-  args: { id: v.id("surveys"), role: v.string() },
-  handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, { role: args.role.trim().slice(0, 400) });
-    return null;
   },
 });
 
@@ -306,7 +320,6 @@ export const verdict = query({
       unmeasured: unmeasured(spec),
       narrative: survey.narrative ?? null,
       narrativeBy: survey.narrativeBy ?? null,
-      role: survey.role ?? null,
       describe: describe(spec),
       spec,
       fits: v.fits.map(shapeAssessed),
@@ -359,6 +372,7 @@ export const context = query({
       survey.raw,
       survey.unread,
       entries,
+      survey.stack ?? [],
     );
   },
 });

@@ -3,6 +3,8 @@ import type { ModelPref } from "./model";
 
 export default function ModelPanel(props: {
   pref: ModelPref | null;
+  siteModelReady: boolean;
+  siteModelName: string | null;
   onSave: (p: ModelPref | null) => void;
   onClose: () => void;
 }) {
@@ -11,7 +13,12 @@ export default function ModelPanel(props: {
   const [model, setModel] = useState(pref?.model ?? "");
   const [apiKey, setApiKey] = useState(pref?.apiKey ?? "");
 
-  const ready = baseUrl.trim().length > 0 && model.trim().length > 0;
+  const trimmedUrl = baseUrl.trim();
+  const urlWarning =
+    trimmedUrl.length > 0 && !/^https:\/\//i.test(trimmedUrl)
+      ? "Must start with https:// — Convex calls your endpoint from the cloud."
+      : null;
+  const ready = trimmedUrl.length > 0 && !urlWarning && model.trim().length > 0;
 
   const save = () => {
     if (!ready) return;
@@ -34,15 +41,15 @@ export default function ModelPanel(props: {
     >
       <div className="modal">
         <div className="modal-head">
-          <h2>Add a model</h2>
+          <h2>{pref ? "Your model" : "Bring your own model"}</h2>
           <button className="icon-btn" onClick={props.onClose} aria-label="Close">
             ✕
           </button>
         </div>
         <p className="modal-lede">
-          Survey Desk does not ship a model. Connect any OpenAI-compatible endpoint to get a
-          model-drafted verdict and answers to questions. The verdict itself (fits, misses, could
-          not tell, the plan) is computed in code and works without one.
+          {props.siteModelReady
+            ? `This deployment includes a rate-limited demo model (${props.siteModelName ?? "hosted"}) so you can try the desk right away. Add your own HTTPS OpenAI-compatible endpoint below to override it with no demo cap.`
+            : "Connect any HTTPS OpenAI-compatible endpoint to get a model-drafted verdict and answers to questions. The verdict itself (fits, misses, could not tell, the plan) is computed in code and works without one."}
         </p>
 
         <div className="own-fields">
@@ -56,6 +63,7 @@ export default function ModelPanel(props: {
               autoComplete="off"
               autoFocus
             />
+            {urlWarning && <span className="field-warn">{urlWarning}</span>}
           </label>
           <label>
             Model

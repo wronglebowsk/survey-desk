@@ -45,6 +45,9 @@ function prettySlug(slug: string): string {
     mysql: "MySQL",
     redis: "Redis",
     sqlite: "SQLite",
+    mqtt: "MQTT",
+    minio: "MinIO",
+    java: "Java",
   };
   const key = slug.toLowerCase();
   if (names[key]) return names[key];

@@ -12,7 +12,8 @@ export default defineSchema({
       v.literal("demo"),
       v.literal("collector"),
     ),
-    machineKey: v.string(),
+    machineKey: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
     schemaVersion: v.number(),
     raw: v.any(),
     headline: v.string(),
@@ -23,8 +24,8 @@ export default defineSchema({
     stack: v.optional(v.array(v.string())),
     createdAt: v.number(),
   })
-    .index("by_machine", ["machineKey"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    .index("by_session", ["sessionToken"]),
 
   catalog: defineTable({
     slug: v.string(),
@@ -56,4 +57,12 @@ export default defineSchema({
     model: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_survey", ["surveyId"]),
+
+  demoUsage: defineTable({
+    surveyId: v.id("surveys"),
+    kind: v.union(v.literal("explain"), v.literal("ask")),
+    createdAt: v.number(),
+  })
+    .index("by_survey", ["surveyId"])
+    .index("by_created", ["createdAt"]),
 });

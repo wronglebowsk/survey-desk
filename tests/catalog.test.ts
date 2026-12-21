@@ -51,5 +51,8 @@ test("gpuNeeds is well-formed on entries that carry it", () => {
     if (e.gpuNeeds.minVramGb !== undefined) expect(e.gpuNeeds.minVramGb).toBeGreaterThan(0);
   }
   const withNeeds = CATALOG_SEED.filter((e) => e.gpuNeeds).map((e) => e.slug);
-  expect(withNeeds).toEqual(expect.arrayContaining(["frigate", "immich", "jellyfin", "ollama"]));
+  expect(withNeeds).toEqual(
+    expect.arrayContaining(["comfyui", "faster-whisper", "frigate", "immich", "jellyfin", "ollama", "peertube", "sunshine"]),
+  );
+  expect(CATALOG_SEED.length).toBe(50);
 });

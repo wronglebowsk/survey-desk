@@ -40,7 +40,12 @@ http.route({
       return json({ error: "body is not JSON" }, 400);
     }
     try {
-      const id = await ctx.runMutation(internal.surveys.ingest, { raw, source: "collector" });
+      const sessionToken = new URL(req.url).searchParams.get("session") ?? undefined;
+      const id = await ctx.runMutation(internal.surveys.ingest, {
+        raw,
+        source: "collector",
+        sessionToken,
+      });
       const app = process.env.APP_URL ?? "";
       return json({ id, url: app ? `${app}/s/${id}` : null }, 201);
     } catch (err) {

@@ -1180,3 +1180,48 @@ main {
 .app-actions {
   margin-top: 8px;
 }
+.os-tabs {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+.os-tab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.os-tab.on {
+  background: rgba(110, 231, 183, 0.18);
+  color: var(--accent);
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(110, 231, 183, 0.18);
+}
+.narrative-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.field-warn {
+  color: #fca5a5;
+  font-size: 0.74rem;
+}

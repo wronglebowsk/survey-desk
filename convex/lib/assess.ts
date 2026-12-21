@@ -489,7 +489,72 @@ const INFRA_NAMES: Record<string, string> = {
   mysql: "MySQL",
   redis: "Redis",
   sqlite: "SQLite",
+  mqtt: "MQTT",
+  minio: "MinIO",
+  java: "Java",
 };
+
+/**
+ * Validate a visitor-supplied OpenAI-compatible base URL before a Convex Node
+ * action calls it: require HTTPS and block loopback, private LAN and cloud
+ * metadata addresses.
+ */
+export function validateModelBaseUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl ?? "").trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Base URL is not a valid URL — expected something like https://api.openai.com/v1.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Model base URL must use https:// (Convex calls it from the cloud).");
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host === "metadata.google.internal" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd") ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    throw new Error(
+      "Model base URL must be a public HTTPS host — localhost and private LAN addresses cannot be reached from Convex cloud.",
+    );
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
+/** Expand a list of desired slugs with their fitting transitive dependencies, preserving existing stack order. */
+export function stackClosure(
+  current: string[],
+  additions: string[],
+  fitBySlug: Map<string, Pick<CatalogEntry, "slug" | "depends">>,
+): string[] {
+  const next = [...current];
+  const queue = [...additions];
+  while (queue.length) {
+    const slug = queue.shift() as string;
+    if (next.includes(slug)) continue;
+    const entry = fitBySlug.get(slug);
+    if (!entry) continue;
+    next.push(slug);
+    for (const dep of entry.depends ?? []) {
+      if (fitBySlug.has(dep) && !next.includes(dep)) queue.push(dep);
+    }
+  }
+  return next;
+}
 
 /** "postgres" → "PostgreSQL", "caddy" → "Caddy": a slug fit to show a person. */
 export function prettySlug(slug: string): string {

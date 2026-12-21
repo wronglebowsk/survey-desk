@@ -1,4 +1,6 @@
 export type Config = {
+  siteModel: boolean;
+  siteModelName: string | null;
   firecrawl: boolean;
   sentry: boolean;
   appUrl: string | null;

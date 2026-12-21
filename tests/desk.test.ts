@@ -29,9 +29,9 @@ function tinySurvey(ramBytes: number) {
 
 test("seed is idempotent and fills the catalog", async () => {
   const t = convexTest(schema, modules);
-  const first = await t.mutation(api.catalog.seed, {});
+  const first = await t.mutation(internal.catalog.seed, {});
   expect(first.added).toBe(CATALOG_SEED.length);
-  const second = await t.mutation(api.catalog.seed, {});
+  const second = await t.mutation(internal.catalog.seed, {});
   expect(second.added).toBe(0);
   expect(second.updated).toBe(CATALOG_SEED.length);
   const list = await t.query(api.catalog.list, {});
@@ -40,7 +40,7 @@ test("seed is idempotent and fills the catalog", async () => {
 
 test("create stores a survey and the verdict derives three buckets", async () => {
   const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
+  await t.mutation(internal.catalog.seed, {});
   const created = await t.mutation(api.surveys.create, {
     raw: tinySurvey(1.8 * 1024 ** 3),
     source: "paste",
@@ -51,11 +51,11 @@ test("create stores a survey and the verdict derives three buckets", async () =>
   expect(v).not.toBeNull();
   expect(v!.label).toBe("tiny box");
   expect(v!.describe).toContain("RAM 1.8 GiB usable");
-  // 2 cores / 32 GB / 1.8 GiB: small apps fit, 4 GiB apps miss, none unknown
+  // 2 cores / 32 GB / 1.8 GiB (2.8 GiB capacity) + unread GPU: small apps fit, 4 GiB apps miss, Sunshine is unknown
   expect(v!.counts.catalog).toBe(CATALOG_SEED.length);
   expect(v!.counts.fits).toBeGreaterThan(0);
   expect(v!.counts.misses).toBeGreaterThan(0);
-  expect(v!.counts.unknown).toBe(0);
+  expect(v!.counts.unknown).toBe(1);
   const immich = v!.misses.find((m) => m.slug === "immich");
   expect(immich?.why[0]).toContain("needs 4 GiB RAM");
   // The baseline narrative is written in code when the survey is stored —
@@ -66,7 +66,7 @@ test("create stores a survey and the verdict derives three buckets", async () =>
 
 test("a survey that measured nothing lands in the could-not-tell bucket, not misses", async () => {
   const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
+  await t.mutation(internal.catalog.seed, {});
   const raw = {
     schema_version: 1,
     identity: {},
@@ -93,18 +93,35 @@ test("a bad schema_version is refused with a readable error", async () => {
   ).rejects.toThrow(/schema_version/);
 });
 
-test("setRole saves the owner's role sentence", async () => {
+test("bySession hands off a collector survey straight to a waiting browser", async () => {
   const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
+  await t.mutation(internal.catalog.seed, {});
+  const token = "deadbeef12345678";
+  expect(await t.query(api.surveys.bySession, { token })).toBeNull();
+  const id = await t.mutation(internal.surveys.ingest, {
+    raw: tinySurvey(1.8 * 1024 ** 3),
+    source: "collector",
+    sessionToken: token,
+  });
+  expect(await t.query(api.surveys.bySession, { token })).toEqual({ id });
+});
+
+test("demo model usage is rate-limited per survey", async () => {
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.catalog.seed, {});
   const created = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
-  await t.mutation(api.surveys.setRole, { id: created.id, role: "  DNS for the whole house.  " });
-  const v = await t.query(api.surveys.verdict, { id: created.id });
-  expect(v!.role).toBe("DNS for the whole house.");
+  for (let i = 0; i < 8; i++) {
+    const r = await t.mutation(internal.usage.checkAndRecordDemoCall, { surveyId: created.id, kind: "ask" });
+    expect(r.allowed).toBe(true);
+  }
+  const blocked = await t.mutation(internal.usage.checkAndRecordDemoCall, { surveyId: created.id, kind: "ask" });
+  expect(blocked.allowed).toBe(false);
+  expect(blocked.reason).toContain("built-in demo calls");
 });
 
 test("chat messages append and list per survey", async () => {
   const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
+  await t.mutation(internal.catalog.seed, {});
   const created = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
   await t.mutation(internal.chat.append, { surveyId: created.id, role: "user", text: "Can it run Immich?" });
   await t.mutation(internal.chat.append, { surveyId: created.id, role: "assistant", text: "No — 4 GiB needed.", model: "template" });
@@ -115,14 +132,14 @@ test("chat messages append and list per survey", async () => {
 
 test("catalog search finds an app by what it replaces", async () => {
   const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
+  await t.mutation(internal.catalog.seed, {});
   const hits = await t.query(api.catalog.search, { q: "Google Photos" });
   expect(hits[0].slug).toBe("immich");
 });
 
-test("setStack stores the validated stack, budgets it, and refuses over-budget additions", async () => {
+test("setStack stores the validated stack, updates desk context, and refuses over-budget additions", async () => {
   const t = convexTest(schema, modules);
-  await t.mutation(api.catalog.seed, {});
+  await t.mutation(internal.catalog.seed, {});
   const created = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
 
   const ok = await t.mutation(api.surveys.setStack, { id: created.id, stack: ["caddy"] });
@@ -131,6 +148,10 @@ test("setStack stores the validated stack, budgets it, and refuses over-budget a
   expect(v!.stack).toEqual(["caddy"]);
   expect(v!.agentPlan).toContain("# Survey Desk install plan");
   expect(v!.budget.ramUsedGb).toBe(0.25);
+
+  const dctx = await t.query(api.surveys.context, { id: created.id });
+  expect(dctx!.stack).toEqual(["caddy"]);
+  expect(dctx!.budget?.ramUsedGb).toBe(0.25);
 
   // a catalog app that does not fit this tiny box is refused
   const notFit = await t.mutation(api.surveys.setStack, { id: created.id, stack: ["caddy", "ollama"] });

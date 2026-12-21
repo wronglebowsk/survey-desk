@@ -26,7 +26,14 @@ export default function App() {
       ".convex.site",
     );
 
-  const modelLabel = hasModel(pref) ? pref.model.trim() : "add a model";
+  const siteModelReady = Boolean(config?.siteModel);
+  const siteModelName = config?.siteModelName ?? null;
+  const dotMode = hasModel(pref) ? "own" : siteModelReady ? "default" : "none";
+  const modelLabel = hasModel(pref)
+    ? pref.model.trim()
+    : siteModelReady
+      ? "demo model · bring yours"
+      : "add a model";
 
   return (
     <div className="app">
@@ -50,7 +57,7 @@ export default function App() {
               onClick={() => setModelOpen(true)}
               title="Add or change the model that answers questions"
             >
-              <span className="dot" data-mode={hasModel(pref) ? "own" : "none"} />
+              <span className="dot" data-mode={dotMode} />
               {modelLabel}
             </button>
           </nav>
@@ -58,9 +65,15 @@ export default function App() {
       </header>
 
       <main>
-        {route.name === "home" && <Home siteUrl={siteUrl} config={config} />}
+        {route.name === "home" && <Home siteUrl={siteUrl} />}
         {route.name === "verdict" && (
-          <Verdict id={route.id} pref={pref} openModel={() => setModelOpen(true)} />
+          <Verdict
+            id={route.id}
+            pref={pref}
+            siteModelReady={siteModelReady}
+            siteModelName={siteModelName}
+            openModel={() => setModelOpen(true)}
+          />
         )}
         {route.name === "catalog" && <Catalog />}
       </main>
@@ -82,6 +95,8 @@ export default function App() {
       {modelOpen && (
         <ModelPanel
           pref={pref}
+          siteModelReady={siteModelReady}
+          siteModelName={siteModelName}
           onSave={(p) => {
             setPref(p);
             setModelOpen(false);

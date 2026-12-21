@@ -9,12 +9,15 @@ import {
   gpuShortName,
   machine,
   planStory,
+  prettySlug,
   requirement,
   stackBudget,
+  stackClosure,
   stackFits,
   stackPlanText,
   unmeasured,
   unreadSections,
+  validateModelBaseUrl,
   type CatalogEntry,
 } from "../convex/lib/assess";
 import { templateNarrative, type DeskContext } from "../convex/lib/template";
@@ -275,9 +278,9 @@ function deskContext(s: Record<string, any>): DeskContext {
     spec,
     unread: unreadSections(s),
     unmeasured: unmeasured(spec),
-    fits: v.fits.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), replaces: e.replaces })),
-    misses: v.misses.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), why: e.why })),
-    unknown: v.unknown.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), unknown: e.unknown })),
+    fits: v.fits.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), depends: e.depends, replaces: e.replaces })),
+    misses: v.misses.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), replaces: e.replaces, why: e.why })),
+    unknown: v.unknown.map((e) => ({ slug: e.slug, name: e.name, needs: requirement(e), replaces: e.replaces, unknown: e.unknown })),
     plan: plan.map((e) => ({
       slug: e.slug,
       name: e.name,
@@ -560,5 +563,40 @@ describe("stack budget and agent plan", () => {
     expect(text).toContain("   replaces: Google Photos");
     expect(text).toContain("Notes for the agent:");
     expect(text.indexOf("1. Proxy")).toBeLessThan(text.indexOf("2. Photos"));
+  });
+
+  test("stackClosure expands transitive dependencies without duplicates", () => {
+    const bySlug = new Map(CATALOG.map((e) => [e.slug, e]));
+    expect(stackClosure([], ["photos"], bySlug)).toEqual(["photos", "proxy"]);
+    expect(stackClosure(["proxy"], ["photos", "tiny"], bySlug)).toEqual(["proxy", "photos", "tiny"]);
+  });
+});
+
+describe("URL validation and slug formatting", () => {
+  test("validateModelBaseUrl accepts public HTTPS endpoints and rejects HTTP / private / metadata hosts", () => {
+    expect(validateModelBaseUrl("https://api.openai.com/v1/")).toBe("https://api.openai.com/v1");
+    expect(validateModelBaseUrl("https://llm.suchprotech.com/v1")).toBe("https://llm.suchprotech.com/v1");
+    for (const bad of [
+      "not-a-url",
+      "http://api.openai.com/v1",
+      "https://localhost:8080/v1",
+      "https://127.0.0.1:8080/v1",
+      "https://169.254.169.254/latest/meta-data",
+      "https://192.168.1.12:8080/v1",
+      "https://10.0.0.5/v1",
+      "https://172.16.0.1/v1",
+      "https://[::1]/v1",
+      "https://metadata.google.internal/computeMetadata/v1",
+    ]) {
+      expect(() => validateModelBaseUrl(bad), bad).toThrow();
+    }
+  });
+
+  test("prettySlug formats infrastructure slugs for humans", () => {
+    expect(prettySlug("postgres")).toBe("PostgreSQL");
+    expect(prettySlug("redis")).toBe("Redis");
+    expect(prettySlug("mqtt")).toBe("MQTT");
+    expect(prettySlug("minio")).toBe("MinIO");
+    expect(prettySlug("java")).toBe("Java");
   });
 });

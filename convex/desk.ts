@@ -6,8 +6,10 @@ import { createTool } from "@mastra/core/tools";
 import * as Sentry from "@sentry/node";
 import { ConvexError, v } from "convex/values";
 import { z } from "zod";
-import { action } from "./_generated/server";
+import { action, type ActionCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { api, internal } from "./_generated/api";
+import { stackClosure, validateModelBaseUrl } from "./lib/assess";
 import type { DeskContext } from "./lib/template";
 
 if (process.env.SENTRY_DSN) {
@@ -35,22 +37,55 @@ type ByoModel = { baseUrl: string; model: string; apiKey: string };
 
 const modelArg = v.object({ baseUrl: v.string(), model: v.string(), apiKey: v.string() });
 
+type ResolvedModel = {
+  spec: ModelSpec;
+  source: "visitor" | "demo";
+};
+
 /**
- * Survey Desk ships no model: every agent call carries the visitor's own
- * OpenAI-compatible endpoint. A missing or incomplete model is refused loudly.
+ * Use the visitor's own OpenAI-compatible endpoint when supplied (strict HTTPS,
+ * public host only), otherwise fall back to the deployment's rate-limited demo
+ * model when configured via LLM_BASE_URL / LLM_MODEL.
  */
-function modelFrom(m: ByoModel | null | undefined): ModelSpec {
-  const baseUrl = String(m?.baseUrl ?? "").trim();
-  const model = String(m?.model ?? "").trim();
-  if (!baseUrl || !model) {
-    throw new ConvexError("Add a model first — Survey Desk does not ship one.");
+function resolveModel(m: ByoModel | null | undefined): ResolvedModel {
+  const byoUrl = String(m?.baseUrl ?? "").trim();
+  const byoModel = String(m?.model ?? "").trim();
+  if (byoUrl || byoModel) {
+    if (!byoUrl || !byoModel) {
+      throw new ConvexError("Provide both a base URL and a model name.");
+    }
+    let safeUrl: string;
+    try {
+      safeUrl = validateModelBaseUrl(byoUrl);
+    } catch (err) {
+      throw new ConvexError(err instanceof Error ? err.message : String(err));
+    }
+    return {
+      source: "visitor",
+      spec: {
+        id: `custom/${byoModel}`,
+        url: safeUrl,
+        apiKey: String(m?.apiKey ?? "").trim() || "no-key",
+        api: "chat",
+      },
+    };
   }
-  return {
-    id: `custom/${model}`,
-    url: baseUrl,
-    apiKey: String(m?.apiKey ?? "").trim() || "no-key",
-    api: "chat",
-  };
+
+  const envUrl = String(process.env.LLM_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const envModel = String(process.env.LLM_MODEL ?? "").trim();
+  if (envUrl && envModel) {
+    return {
+      source: "demo",
+      spec: {
+        id: `custom/${envModel}`,
+        url: envUrl,
+        apiKey: String(process.env.LLM_API_KEY ?? "").trim() || "no-key",
+        api: "chat",
+      },
+    };
+  }
+
+  throw new ConvexError("Add a model first — this deployment has no built-in demo model configured.");
 }
 
 function modelName(spec: ModelSpec): string {
@@ -83,25 +118,36 @@ const EXPLAIN_INSTRUCTIONS = [
 ].join(" ");
 
 /**
- * Redraft the stored baseline narrative in plain prose using the visitor's own
- * model. The baseline is written in code when the survey is stored; this action
- * upgrades it and leaves it alone if the model does not answer.
+ * Redraft the stored baseline narrative in plain prose using the visitor's model
+ * or the deployment's rate-limited demo model. Leaves the code draft alone if
+ * the model does not answer.
  */
+type QuotaResult = { allowed: boolean; reason: string | null };
+type ChatRow = { role: "user" | "assistant"; text: string; model: string | null };
+type StackMutationResult = { ok: boolean; error: string | null; stack: string[] };
+
 export const explain = action({
-  args: { surveyId: v.id("surveys"), model: modelArg },
-  handler: async (ctx, args) => {
-    const model = modelFrom(args.model);
+  args: { surveyId: v.id("surveys"), model: v.optional(modelArg) },
+  handler: async (ctx, args): Promise<{ ok: boolean; by: string | null; error: string | null }> => {
+    const resolved = resolveModel(args.model);
+    if (resolved.source === "demo") {
+      const quota: QuotaResult = await ctx.runMutation(internal.usage.checkAndRecordDemoCall, {
+        surveyId: args.surveyId,
+        kind: "explain",
+      });
+      if (!quota.allowed) return { ok: false, by: null, error: quota.reason };
+    }
     const facts: DeskContext | null = await ctx.runQuery(api.surveys.context, {
       id: args.surveyId,
     });
-    if (!facts) return { ok: false, by: null };
+    if (!facts) return { ok: false, by: null, error: null };
 
     try {
       const agent = new Agent({
         id: "survey-desk-explainer",
         name: "Survey Desk",
         instructions: EXPLAIN_INSTRUCTIONS,
-        model,
+        model: resolved.spec,
       });
       const res = await withTimeout(
         agent.generate(`FACTS:\n${JSON.stringify(facts)}`, {
@@ -112,17 +158,17 @@ export const explain = action({
         "Mastra explain",
       );
       const text = cleanText(res.text);
-      if (text.length < 40 || text.length > 1200) return { ok: false, by: null };
-      const by = modelName(model);
+      if (text.length < 40 || text.length > 1200) return { ok: false, by: null, error: null };
+      const by = modelName(resolved.spec);
       await ctx.runMutation(internal.surveys.setNarrative, {
         id: args.surveyId,
         narrative: text,
         by,
       });
-      return { ok: true, by };
+      return { ok: true, by, error: null };
     } catch (err) {
       reportError(err, "explain");
-      return { ok: false, by: null };
+      return { ok: false, by: null, error: null };
     }
   },
 });
@@ -130,19 +176,26 @@ export const explain = action({
 const CLERK_INSTRUCTIONS = [
   "You are the Survey Desk clerk. You help ONE visitor with ONE machine, from its measured hardware survey.",
   "Call your tools for facts. Never calculate or invent a number, a requirement, or a hardware fact.",
-  "The visitor may tell you what they want the machine to do (a goal like 'a photo library and a Minecraft server'), ask what to run, or ask a factual question.",
-  "For a goal: find the catalog apps that serve it (call catalog_fit with an empty app to list every app by bucket), say which fit this machine, which miss and why (or are unknown), and name the first thing to run.",
-  "For 'suggest what to run': propose at most three fitting apps with distinct purposes, using the measured facts, and name the first step from run_plan.",
-  "The survey has three buckets: fits, misses (each with the reason it misses), and unknown (a prerequisite the survey did not measure). Unknown is not a no.",
-  "If the survey did not measure something, say so instead of guessing.",
-  "Answer in 1 to 3 short sentences of plain text. No markdown, no lists.",
+  "The visitor may tell you what they want the machine to do (e.g. 'a photo library and a Minecraft server'), ask to suggest or build a stack, or ask a follow-up question.",
+  "Use catalog_fit to match app names, slugs, or commercial products they replace (like 'Google Photos', 'Dropbox', 'Midjourney', 'Minecraft'); call it with an empty query to list every app by bucket.",
+  "When the visitor asks to build a stack, add services, or clicks 'suggest and build a stack', call add_to_stack with the fitting slugs (dependencies are pulled in automatically and validated against the measured RAM/disk/core budget). Never claim you added something unless add_to_stack returned ok: true.",
+  "For 'suggest what to run': propose 2 or 3 fitting apps with distinct purposes using the measured facts, preferring hardware-accelerated fits over CPU fallbacks, and name the first step from run_plan.",
+  "The survey has three buckets: fits, misses (each with both sides of the gap), and unknown (a prerequisite the survey did not measure). Unknown is not a no.",
+  "If a service misses or add_to_stack refuses it for budget, quote the exact measured reason from the tool output.",
+  "Answer in 1 to 4 short sentences of plain text. No markdown, no bullet lists.",
 ].join(" ");
 
-function makeDeskTools(facts: DeskContext) {
+function norm(s: string): string {
+  return String(s ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function makeDeskTools(ctx: ActionCtx, surveyId: Id<"surveys">, facts: DeskContext) {
   const machineFacts = createTool({
     id: "machine_facts",
     description:
-      "Return the machine's measured facts: the labelled spec line, RAM/disk/cores/GPU readings, and which sections were not measured.",
+      "Return the machine's measured facts: the labelled spec line, RAM/disk/cores/GPU readings, unmeasured sections, and bucket counts.",
     inputSchema: z.object({}),
     execute: async () => ({
       describe: facts.describe,
@@ -150,66 +203,160 @@ function makeDeskTools(facts: DeskContext) {
       unread: facts.unread,
       unmeasured: facts.unmeasured,
       counts: facts.counts,
+      stack: facts.stack ?? [],
+      budget: facts.budget ?? null,
     }),
   });
 
   const catalogFit = createTool({
     id: "catalog_fit",
     description:
-      "Look up one app in the catalog and say whether it fits this machine, misses (and why), or is unknown (and which prerequisite was not measured). Pass an app name or slug. With no app, lists every app by bucket.",
+      "Look up one or more apps in the catalog by name, slug, or what they replace (e.g. 'immich', 'Google Photos', 'Minecraft', 'Midjourney'). Says whether each fits, misses (and why), or is unknown (and which prerequisite was not measured). Empty query lists every app by bucket.",
     inputSchema: z.object({
-      app: z.string().describe("App name or slug, e.g. 'immich' or 'Immich'. Empty lists everything."),
+      app: z.string().describe("App name, slug, or replaced service. Empty string lists every app by bucket."),
     }),
     execute: async (input: { app?: string }) => {
-      const q = String(input.app ?? "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "");
+      const raw = String(input.app ?? "").trim().toLowerCase();
+      const q = norm(raw);
       if (!q) {
         return {
-          fits: facts.fits.map((f) => f.name),
-          misses: facts.misses.map((m) => ({ name: m.name, why: m.why })),
-          unknown: facts.unknown.map((u) => ({ name: u.name, unknown: u.unknown })),
+          fits: facts.fits.map((f) => ({ slug: f.slug, name: f.name, replaces: f.replaces, gpu: f.gpu ?? null })),
+          misses: facts.misses.map((m) => ({ slug: m.slug, name: m.name, why: m.why })),
+          unknown: facts.unknown.map((u) => ({ slug: u.slug, name: u.name, unknown: u.unknown })),
         };
       }
-      const hit = (name: string, slug: string) => {
-        const n = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-        return n.includes(q) || q.includes(n) || slug.includes(q);
+      const words = raw.split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+      const matches = (name: string, slug: string, replaces: string[] = []) => {
+        const n = norm(name);
+        const s = norm(slug);
+        if (n.includes(q) || q.includes(n) || s.includes(q) || q.includes(s)) return true;
+        const rep = replaces.map(norm);
+        if (rep.some((r) => r.includes(q) || q.includes(r))) return true;
+        if (words.length > 0) {
+          const hay = [name, slug, ...replaces].join(" ").toLowerCase();
+          return words.every((w) => hay.includes(w));
+        }
+        return false;
       };
-      const f = facts.fits.find((e) => hit(e.name, e.slug));
-      if (f) return { bucket: "fits", name: f.name, needs: f.needs, replaces: f.replaces, gpu: f.gpu ?? null };
-      const m = facts.misses.find((e) => hit(e.name, e.slug));
-      if (m) return { bucket: "misses", name: m.name, needs: m.needs, why: m.why, gpu: m.gpu ?? null };
-      const u = facts.unknown.find((e) => hit(e.name, e.slug));
-      if (u) return { bucket: "unknown", name: u.name, needs: u.needs, unknown: u.unknown, gpu: u.gpu ?? null };
+
+      const hits: Array<Record<string, unknown>> = [];
+      for (const f of facts.fits) {
+        if (matches(f.name, f.slug, f.replaces)) {
+          hits.push({ bucket: "fits", slug: f.slug, name: f.name, needs: f.needs, replaces: f.replaces, gpu: f.gpu ?? null });
+        }
+      }
+      for (const m of facts.misses) {
+        if (matches(m.name, m.slug, m.replaces)) {
+          hits.push({ bucket: "misses", slug: m.slug, name: m.name, needs: m.needs, replaces: m.replaces, why: m.why, gpu: m.gpu ?? null });
+        }
+      }
+      for (const u of facts.unknown) {
+        if (matches(u.name, u.slug, u.replaces)) {
+          hits.push({ bucket: "unknown", slug: u.slug, name: u.name, needs: u.needs, replaces: u.replaces, unknown: u.unknown, gpu: u.gpu ?? null });
+        }
+      }
+      if (hits.length === 1) return hits[0];
+      if (hits.length > 1) return { matches: hits.slice(0, 6) };
       return {
         bucket: "not-found",
         note: "No catalog entry matches. Do not invent one.",
-        known: [...facts.fits, ...facts.misses, ...facts.unknown].map((e) => e.name),
+        known: [...facts.fits, ...facts.misses, ...facts.unknown].map((e) => `${e.name} (${e.slug})`),
       };
     },
   });
 
   const runPlan = createTool({
     id: "run_plan",
-    description: "Return the suggested first services for this machine, in order.",
+    description: "Return the suggested first services for this machine, in dependency order.",
     inputSchema: z.object({}),
     execute: async () => ({ plan: facts.plan }),
   });
 
-  return { machineFacts, catalogFit, runPlan };
+  const stackStatus = createTool({
+    id: "stack_status",
+    description:
+      "Return the services currently added to this machine's stack and the running RAM/disk/core budget.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      const latest: DeskContext | null = await ctx.runQuery(api.surveys.context, { id: surveyId });
+      return {
+        stack: latest?.stack ?? [],
+        budget: latest?.budget ?? null,
+      };
+    },
+  });
+
+  const addToStack = createTool({
+    id: "add_to_stack",
+    description:
+      "Add one or more fitting catalog services (by slug, e.g. ['immich', 'minecraft']) to this machine's live stack. Fitting dependencies are pulled in automatically and validated against the measured RAM, disk and core budget.",
+    inputSchema: z.object({
+      slugs: z.array(z.string()).min(1).max(8).describe("Catalog slugs to add to the stack."),
+    }),
+    execute: async (input: { slugs: string[] }) => {
+      const latest: DeskContext | null = await ctx.runQuery(api.surveys.context, { id: surveyId });
+      if (!latest) return { ok: false, error: "Survey not found." };
+      const fitBySlug = new Map(latest.fits.map((f) => [f.slug, f]));
+      const fitByNorm = new Map(latest.fits.map((f) => [norm(f.name), f.slug]));
+      const missBySlug = new Map(latest.misses.map((m) => [m.slug, m]));
+      const unkBySlug = new Map(latest.unknown.map((u) => [u.slug, u]));
+
+      const resolved: string[] = [];
+      const skipped: Array<{ requested: string; reason: string }> = [];
+      for (const rawSlug of input.slugs) {
+        const s = String(rawSlug ?? "").trim().toLowerCase();
+        const hit = fitBySlug.has(s) ? s : fitByNorm.get(norm(s));
+        if (hit) {
+          resolved.push(hit);
+        } else if (missBySlug.has(s)) {
+          skipped.push({ requested: s, reason: `misses: ${missBySlug.get(s)!.why.join("; ")}` });
+        } else if (unkBySlug.has(s)) {
+          skipped.push({
+            requested: s,
+            reason: `unmeasured: ${unkBySlug.get(s)!.unknown.join(", ")} not measured`,
+          });
+        } else {
+          skipped.push({ requested: s, reason: "not in the fits bucket for this machine" });
+        }
+      }
+      if (resolved.length === 0) {
+        return { ok: false, error: "None of the requested services fit this machine.", skipped, stack: latest.stack ?? [] };
+      }
+
+      const next = stackClosure(latest.stack ?? [], resolved, fitBySlug);
+      const res: StackMutationResult = await ctx.runMutation(api.surveys.setStack, {
+        id: surveyId,
+        stack: next,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error, stack: res.stack, skipped };
+      }
+      const after: DeskContext | null = await ctx.runQuery(api.surveys.context, { id: surveyId });
+      return {
+        ok: true,
+        stack: res.stack,
+        budget: after?.budget ?? null,
+        skipped,
+      };
+    },
+  });
+
+  return { machineFacts, catalogFit, runPlan, stackStatus, addToStack };
 }
 
-/** Ask the desk a question. A model is required — the visitor's own, sent per request. */
+/** Ask the desk a question or state a goal. Uses visitor BYO model or the rate-limited demo model. */
 export const ask = action({
-  args: { surveyId: v.id("surveys"), question: v.string(), model: modelArg },
-  handler: async (ctx, args) => {
+  args: { surveyId: v.id("surveys"), question: v.string(), model: v.optional(modelArg) },
+  handler: async (ctx, args): Promise<{ text: string; model: string }> => {
     const question = args.question.trim().slice(0, 1000);
     if (!question) return { text: "", model: "none" };
-    const model = modelFrom(args.model);
+    const resolved = resolveModel(args.model);
     const facts: DeskContext | null = await ctx.runQuery(api.surveys.context, {
       id: args.surveyId,
     });
     if (!facts) return { text: "That survey no longer exists.", model: "none" };
+
+    const prior: ChatRow[] = await ctx.runQuery(api.chat.list, { surveyId: args.surveyId });
 
     await ctx.runMutation(internal.chat.append, {
       surveyId: args.surveyId,
@@ -217,26 +364,53 @@ export const ask = action({
       text: question,
     });
 
+    if (resolved.source === "demo") {
+      const quota: QuotaResult = await ctx.runMutation(internal.usage.checkAndRecordDemoCall, {
+        surveyId: args.surveyId,
+        kind: "ask",
+      });
+      if (!quota.allowed) {
+        const text = quota.reason ?? "Demo call limit reached.";
+        await ctx.runMutation(internal.chat.append, {
+          surveyId: args.surveyId,
+          role: "assistant",
+          text,
+          model: "limit",
+        });
+        return { text, model: "limit" };
+      }
+    }
+
     let text = "";
-    let used = modelName(model);
+    let used = modelName(resolved.spec);
     try {
-      const tools = makeDeskTools(facts);
+      const tools = makeDeskTools(ctx, args.surveyId, facts);
       const agent = new Agent({
         id: "survey-desk-clerk",
         name: "Survey Desk clerk",
         instructions: CLERK_INSTRUCTIONS,
-        model,
+        model: resolved.spec,
         tools,
       });
-      const prompt = [
+
+      const historyLines = prior
+        .filter((m) => m.model !== "error" && m.model !== "limit")
+        .slice(-8)
+        .map((m) => `${m.role === "user" ? "Visitor" : "Desk"}: ${m.text}`);
+
+      const promptParts = [
         `Machine: ${facts.describe}.`,
         `Fits ${facts.counts.fits} of ${facts.counts.catalog}; misses ${facts.counts.misses}; unknown ${facts.counts.unknown}.`,
         `Not measured: ${facts.unmeasured.length ? facts.unmeasured.join(", ") : "none"}.`,
-        ``,
-        `Visitor says: ${question}`,
-      ].join("\n");
+        `Current stack: ${facts.stack?.length ? facts.stack.join(", ") : "empty"}.`,
+      ];
+      if (historyLines.length > 0) {
+        promptParts.push("", "Recent conversation:", ...historyLines);
+      }
+      promptParts.push("", `Visitor says: ${question}`);
+
       const res = await withTimeout(
-        agent.generate(prompt, { maxSteps: 4, modelSettings: { temperature: 0.2 } }),
+        agent.generate(promptParts.join("\n"), { maxSteps: 6, modelSettings: { temperature: 0.2 } }),
         75_000,
         "Mastra ask",
       );

@@ -7,13 +7,35 @@ import { Link } from "./router";
 import { hasModel, modelArg, type ModelPref } from "./model";
 import { errText, fmtDate } from "./types";
 
-/** One-click asks that work for any survey — the first is the hardware suggestion. */
-const SUGGEST_PROMPT = "Suggest what I should run on this machine, based on what you measured.";
+/** One-click asks that work for any survey — the first suggests and builds a live stack. */
+const SUGGEST_PROMPT =
+  "Suggest the best 2 or 3 services for this machine from what you measured, and add them to this machine's stack.";
 
-const SUGGESTIONS = ["What can this machine be?", "What should I run first?", "What was not measured?"];
+const SUGGESTIONS = [
+  "I want a photo library and Minecraft — build my stack",
+  "What misses on this machine and why?",
+  "What was not measured?",
+];
 
 /** Buckets show this many cards before a "Show all" toggle. */
 const BUCKET_LIMIT = 6;
+
+const INFRA_NAMES: Record<string, string> = {
+  postgres: "PostgreSQL",
+  mariadb: "MariaDB",
+  mysql: "MySQL",
+  redis: "Redis",
+  sqlite: "SQLite",
+  mqtt: "MQTT",
+  minio: "MinIO",
+  java: "Java",
+};
+
+function prettySlug(slug: string): string {
+  const key = slug.toLowerCase();
+  if (INFRA_NAMES[key]) return INFRA_NAMES[key];
+  return slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : slug;
+}
 
 function fmt(n: number): string {
   return String(Math.round(n * 100) / 100);
@@ -49,6 +71,8 @@ function Meter(props: {
 export default function Verdict(props: {
   id: string;
   pref: ModelPref | null;
+  siteModelReady: boolean;
+  siteModelName: string | null;
   openModel: () => void;
 }) {
   const surveyId = props.id as Id<"surveys">;
@@ -95,14 +119,15 @@ export default function Verdict(props: {
       .finally(() => setRedrafting(false));
   }, [verdict, props.pref, explain, surveyId]);
 
-  // A message typed before the model existed goes out the moment it is added.
+  // A message typed before a model was ready goes out the moment one is available.
   useEffect(() => {
-    if (!hasModel(props.pref) || !pendingAsk || asking) return;
+    const ready = hasModel(props.pref) || props.siteModelReady;
+    if (!ready || !pendingAsk || asking) return;
     const text = pendingAsk;
     setPendingAsk(null);
     void onAsk(text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.pref, pendingAsk, asking]);
+  }, [props.pref, props.siteModelReady, pendingAsk, asking]);
 
   if (verdict === undefined) {
     return (
@@ -124,10 +149,12 @@ export default function Verdict(props: {
     );
   }
 
+  const agentReady = hasModel(props.pref) || props.siteModelReady;
+
   async function onAsk(q: string) {
     const text = q.trim();
     if (!text || asking) return;
-    if (!hasModel(props.pref)) {
+    if (!agentReady) {
       // Keep the message and ask for a model; it sends as soon as one is saved.
       setPendingAsk(text);
       setQuestion("");
@@ -139,12 +166,34 @@ export default function Verdict(props: {
     setAsking(true);
     setChatError(null);
     try {
-      await ask({ surveyId, question: text, model: modelArg(props.pref) });
+      await ask({
+        surveyId,
+        question: text,
+        ...(hasModel(props.pref) ? { model: modelArg(props.pref) } : {}),
+      });
     } catch (e) {
       Sentry.captureException(e);
       setChatError(errText(e));
     } finally {
       setAsking(false);
+    }
+  }
+
+  async function onRedraft() {
+    if (redrafting || !agentReady) return;
+    setRedrafting(true);
+    setChatError(null);
+    try {
+      const res = await explain({
+        surveyId,
+        ...(hasModel(props.pref) ? { model: modelArg(props.pref) } : {}),
+      });
+      if (!res.ok && res.error) setChatError(res.error);
+    } catch (e) {
+      Sentry.captureException(e);
+      setChatError(errText(e));
+    } finally {
+      setRedrafting(false);
     }
   }
 
@@ -216,8 +265,11 @@ export default function Verdict(props: {
     }
   }
 
-  const modelReady = hasModel(props.pref);
-  const modelLine = hasModel(props.pref) ? props.pref.model.trim() : "no model yet";
+  const modelLine = hasModel(props.pref)
+    ? props.pref.model.trim()
+    : props.siteModelReady
+      ? "demo (bring yours)"
+      : "no model yet";
   const narrativeBy = verdict.narrativeBy ?? null;
   const narrativeIsTemplate = !narrativeBy || narrativeBy === "template";
 
@@ -306,7 +358,7 @@ export default function Verdict(props: {
             onClick={() => void onAsk(SUGGEST_PROMPT)}
             disabled={asking}
           >
-            Suggest what to run
+            Suggest &amp; build a stack
           </button>
           {SUGGESTIONS.map((s) => (
             <button
@@ -320,12 +372,12 @@ export default function Verdict(props: {
           ))}
         </div>
 
-        {!modelReady && (
+        {!agentReady && (
           <div className="model-gate">
             <p>
               {pendingAsk
                 ? `Your message is held: “${pendingAsk.slice(0, 120)}”. Add a model and it sends straight away.`
-                : "Answers come from a model you add — any OpenAI-compatible endpoint; your key stays in this browser. The verdict below stands on its own without one."}
+                : "Answers come from a model you add — any HTTPS OpenAI-compatible endpoint; your key stays in this browser. The verdict below stands on its own without one."}
             </p>
             <button className="btn" onClick={props.openModel}>
               Add a model
@@ -337,13 +389,20 @@ export default function Verdict(props: {
       <section className="card narrative">
         <div className="card-head">
           <h2>What this machine can be</h2>
-          <span className="badge" title="Who wrote this paragraph">
-            {redrafting
-              ? "your model is drafting…"
-              : narrativeIsTemplate
-                ? "code draft — add a model to redraft"
-                : `drafted by ${narrativeBy}`}
-          </span>
+          <div className="narrative-head-right">
+            <span className="badge" title="Who wrote this paragraph">
+              {redrafting
+                ? "model is drafting…"
+                : narrativeIsTemplate
+                  ? "code draft"
+                  : `drafted by ${narrativeBy}`}
+            </span>
+            {narrativeIsTemplate && agentReady && !redrafting && (
+              <button className="link-btn" onClick={() => void onRedraft()}>
+                Redraft with AI
+              </button>
+            )}
+          </div>
         </div>
         {verdict.narrative ? (
           <p className="narrative-text">{verdict.narrative}</p>
@@ -352,8 +411,7 @@ export default function Verdict(props: {
         )}
         <p className="fineprint">
           Every number in this verdict is computed from the survey; a model may phrase it, never
-          invent it. Without a model this paragraph is assembled in code from the same facts — add a
-          model to redraft it in prose.
+          invent it. Without a redraft this paragraph is assembled in code from the same facts.
         </p>
       </section>
 
@@ -427,7 +485,7 @@ export default function Verdict(props: {
                   {x.gpu && <div className={`gpu-note ${x.gpu.state}`}>{x.gpu.text}</div>}
                   {x.requires.length > 0 && (
                     <div className="stack-requires">
-                      Needs {x.requires.join(", ")} underneath — not shipped by the catalog
+                      Needs {x.requires.map(prettySlug).join(", ")} underneath — not shipped by the catalog
                     </div>
                   )}
                 </li>

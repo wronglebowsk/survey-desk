@@ -4,7 +4,10 @@ import { query } from "./_generated/server";
 export const get = query({
   args: {},
   handler: async () => {
+    const siteModel = Boolean(process.env.LLM_BASE_URL && process.env.LLM_MODEL);
     return {
+      siteModel,
+      siteModelName: siteModel ? (process.env.LLM_MODEL ?? null) : null,
       firecrawl: Boolean(process.env.FIRECRAWL_API_KEY),
       sentry: Boolean(process.env.SENTRY_DSN),
       appUrl: process.env.APP_URL ?? null,
