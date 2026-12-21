@@ -11,9 +11,9 @@
 - **Partner stack:** convex, firecrawl, mastra, revyl, sentry
 - **Convex features:** schema, indexes, queries, mutations, internal mutations, actions, node actions ("use node"), HTTP actions, realtime subscriptions
 - **Auth:** none
-- **AI models:** rate-limited built-in demo model (`nemochonk-nano-95b-a7b-ud-q4_k_xl` over an HTTPS OpenAI-compatible endpoint configured via `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY`, capped at 8 calls/survey and 80/hour via `convex/usage.ts`), plus visitor bring-your-own HTTPS OpenAI-compatible model held in browser `localStorage` and sent per request. Baseline verdict narratives are assembled in code (`template`).
+- **AI models:** rate-limited built-in demo model (`qwen3.8-flash-next-unsloth-iq3_xxs` over an HTTPS OpenAI-compatible endpoint configured via `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY`, capped at 8 calls/survey and 80/hour via `convex/usage.ts`), plus visitor bring-your-own HTTPS OpenAI-compatible model held in browser `localStorage` and sent per request. Baseline verdict narratives are assembled in code (`template`).
 - **Started:** 2026-12-21T03:20:00Z
-- **Last updated:** 2026-12-21T06:33:46Z
+- **Last updated:** 2026-12-21T06:46:30Z
 
 ## Partner evidence
 
@@ -72,3 +72,6 @@ Added live catalog growth via Firecrawl (`firecrawl` Node SDK v4.61) + Mastra + 
 
 ### 2026-12-21 - 9c7cab5
 Added cloud-browser E2E verification with Revyl (`build tooling` / CI). Registered `https://surveydesk.suchprotech.com` as a Revyl Web app in `.revyl/config.yaml`, authored two intent-level YAML tests in `.revyl/tests/` (`verdict-stack.yaml` covering `old-mini` three-bucket verdicts + Mastra stack builder + live budget meters; `catalog-firecrawl.yaml` covering `/catalog` + live Firecrawl docs scrape + review draft), synced them into the `smoke-tests` workflow, added `verify/smoke.ts` using `@revyl/verify` (`npm run verify:revyl`), and checked in `.github/workflows/revyl.yml` to run `revyl workflow run smoke-tests` on PRs to `main`. Ran `smoke-tests` live on Revyl cloud Chrome: 2/2 tests passed (`catalog-firecrawl` 70.6s, `verdict-stack` 115.0s; report `https://app.revyl.ai/workflows/report?taskId=5e8a658f-ec67-49ae-9019-860ce4378787`). Also set `FIRECRAWL_API_KEY` on Convex dev and prod (`firecrawlMode: "key"`).
+
+### 2026-12-21 - d147f58
+Hardened `scripts/llm-proxy.mjs` for public demo traffic: constant-time bearer verification (`SHA-256` + `crypto.timingSafeEqual`), strict `POST /v1/chat/completions` path allowlist (blocking upstream UI/admin routes with 404), optional `ALLOWED_MODEL` pin (403 on model-swap attempts), `MAX_BODY_BYTES` payload cap (413), `MAX_TOKENS_CAP`, upstream timeout, and localhost default fallback. Switched the demo deployment to the non-abliterated `qwen3.8-flash-next-unsloth-iq3_xxs` model and verified all security responses (`401`/`404`/`403`/`200`) and live stack-builder execution on `https://surveydesk.suchprotech.com` (11.5s end-to-end, 0 console errors).
