@@ -81,7 +81,8 @@ export default function App() {
         <div className="footer-inner">
           <span>
             Survey Desk · built for <a href="https://buildbreak.sh/">Build Break 2026</a> · Convex
-            + Mastra
+            + Mastra ·{" "}
+            <a href="https://github.com/wronglebowsk/survey-desk">source on GitHub</a>
           </span>
           <span className="footer-note">
             The collector is read-only by construction. Verdicts are computed from your survey and
