@@ -46,3 +46,6 @@ Restructured the flow: the verdict page now lands in the desk. "Tell the desk wh
 
 ### 2026-12-21 - f6a8788
 Removed the "Seen before" returning-machine card and its previous-survey lookup. It depended on a firmware UUID/serial key, but samples and non-root Linux collectors fall back to a shape hash, so every `258v` demo visitor matched every other visitor's run and the card linked to someone else's survey. The verdict query no longer scans `by_machine`, `create`/`ingest` no longer return `returning`, the card/diff code and CSS are gone; README and the desk test updated. 40 tests.
+
+### 2026-12-21 - de175b9
+Formatting pass on the "What to run first" notes: sentence case ("Replaces …", "Needs … first", "Depends on …") and slug values rendered as names (depends → catalog name e.g. Caddy; requires → PostgreSQL / MariaDB / Redis …). Catalog card meta labels capitalised and values resolved the same way.
