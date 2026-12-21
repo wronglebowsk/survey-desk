@@ -26,6 +26,11 @@ const SAMPLES = [
     note: "14-core gateway box · 62 GiB RAM · 2 TB SSD + 1 TB NVMe · iGPU",
   },
   {
+    file: "desktop.json",
+    name: "desktop",
+    note: "Windows 11 desktop · 16-core i9-12900K · 64 GiB RAM · 4 NVMe SSDs · RTX 5070 Ti",
+  },
+  {
     file: "m1-mini.json",
     name: "m1-mini",
     note: "Mac mini M1 (macOS) · 8 cores · 8 GiB unified memory · 256 GB SSD · Apple M1 GPU",

@@ -15,7 +15,11 @@ survey --live` shells out to it). Two rules make it safe to ship:
 The same file also runs on a macOS host (`sys.platform == "darwin"`): each
 collector branches to a Darwin implementation that reads the same schema from
 sysctl, system_profiler, diskutil and ifconfig instead of /proc, lsblk and
-lspci. The Linux path is unchanged.
+lspci. On Windows (`sys.platform == "win32"`) each collector branches to a
+PowerShell/CIM implementation that needs no elevation: Win32_* CIM classes for
+identity, CPU, memory, GPUs and (fallback) disks, Get-PhysicalDisk/Get-Partition
+for storage, Get-NetAdapter/Get-NetIPAddress for network, tpmtool for the TPM
+and the Secure Boot registry state for firmware. The Linux path is unchanged.
 """
 
 from __future__ import annotations
@@ -37,7 +41,10 @@ COLLECTOR = "denstead-survey/0.1"
 
 
 def _run(cmd, timeout=20.0):
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
+    )
     return proc.stdout
 
 
@@ -72,6 +79,8 @@ def _plist_cmd(cmd, timeout=30.0):
 
 
 def collect_identity():
+    if sys.platform == "win32":
+        return _win_identity()
     if sys.platform == "darwin":
         return _darwin_identity()
     dmi_dir = "/sys/class/dmi/id"
@@ -97,6 +106,8 @@ def collect_identity():
 
 
 def collect_compute():
+    if sys.platform == "win32":
+        return _win_compute()
     if sys.platform == "darwin":
         return _darwin_compute()
     cpu = {"model": platform.machine(), "cores": None, "threads": None, "virt": []}
@@ -188,6 +199,8 @@ def _lower_keys(obj: Any) -> Any:
 
 
 def collect_storage():
+    if sys.platform == "win32":
+        return _win_storage()
     if sys.platform == "darwin":
         return _darwin_storage()
     disks = []
@@ -230,6 +243,8 @@ def collect_storage():
 
 
 def collect_network():
+    if sys.platform == "win32":
+        return _win_network()
     if sys.platform == "darwin":
         return _darwin_network()
     nics = []
@@ -283,6 +298,8 @@ def collect_network():
 
 
 def collect_gpu():
+    if sys.platform == "win32":
+        return _win_gpu()
     if sys.platform == "darwin":
         return _darwin_gpu()
     out = {"igpu": [], "dgpu": []}
@@ -311,6 +328,8 @@ def collect_gpu():
 
 
 def collect_firmware():
+    if sys.platform == "win32":
+        return _win_firmware()
     if sys.platform == "darwin":
         return _darwin_firmware()
     out = {"mode": "uefi" if os.path.isdir("/sys/firmware/efi") else "legacy/bios",
@@ -643,6 +662,352 @@ def _darwin_firmware():
     m = re.search(r"Signed System Volume:\s*([^\n]+)", raw)
     if m:
         out["signed_system_volume"] = m.group(1).strip().lower() == "enabled"
+    return out
+
+
+
+# --------------------------------------------------------------------------- Windows
+# The same schema read from Windows without elevation: PowerShell CIM queries
+# (Win32_* classes, Get-PhysicalDisk/Get-Partition, Get-NetAdapter/Get-NetIPAddress),
+# tpmtool for the TPM and the Secure Boot registry state for firmware. Read-only
+# by construction, like the Linux and Darwin paths.
+
+_WIN_PLACEHOLDER = {
+    "", "system serial number", "to be filled by o.e.m.", "to be filled by o.e.m",
+    "default string", "none", "not specified", "chassis serial number", "invalid", "oem",
+    "system product name", "system manufacturer", "system version", "sku", "n/a", "not available",
+}
+
+
+def _win_ps(script, timeout=45.0):
+    exe = (shutil.which("powershell.exe") or shutil.which("powershell")
+           or shutil.which("pwsh.exe") or shutil.which("pwsh") or "powershell.exe")
+    return _run([exe, "-NoProfile", "-NonInteractive", "-Command", script], timeout=timeout)
+
+
+def _win_json(script, timeout=45.0):
+    raw = _win_ps("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;" + script, timeout=timeout)
+    starts = [i for i in (raw.find("["), raw.find("{")) if i != -1]
+    if not starts:
+        raise ValueError("no JSON from PowerShell")
+    return json.loads(raw[min(starts):])
+
+
+def _win_list(value):
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    return [value]
+
+
+def _win_clean(value):
+    text = str(value or "").strip()
+    return None if text.lower() in _WIN_PLACEHOLDER else text
+
+
+def _win_identity():
+    out = {}
+    try:
+        row = _win_json(
+            "$cs=Get-CimInstance Win32_ComputerSystem;"
+            "$bios=Get-CimInstance Win32_BIOS;"
+            "$csp=Get-CimInstance Win32_ComputerSystemProduct;"
+            "$enc=Get-CimInstance Win32_SystemEnclosure;"
+            "[pscustomobject]@{"
+            "Vendor=$cs.Manufacturer;Product=$cs.Model;Version=$cs.SystemFamily;"
+            "SKU=$cs.SystemSKUNumber;Serial=$bios.SerialNumber;UUID=$csp.UUID;"
+            "Chassis=($enc.ChassisTypes -join ',')} | ConvertTo-Json -Compress"
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        row = {}
+    row = row if isinstance(row, dict) else {}
+    for key, field in (("vendor", "Vendor"), ("product", "Product"), ("version", "Version"),
+                       ("sku", "SKU"), ("serial", "Serial"), ("uuid", "UUID"), ("chassis", "Chassis")):
+        value = _win_clean(row.get(field))
+        if value:
+            out[key] = value
+    return out
+
+
+def _win_compute():
+    cpu = {"model": platform.processor() or platform.machine(), "cores": None,
+           "threads": os.cpu_count(), "virt": []}
+    mem = {"total_bytes": None, "physical_bytes": None}
+    try:
+        row = _win_json(
+            "$p=@(Get-CimInstance Win32_Processor);"
+            "$m=@(Get-CimInstance Win32_PhysicalMemory);"
+            "$os=Get-CimInstance Win32_OperatingSystem;"
+            "[pscustomobject]@{"
+            "Name=(($p | Select-Object -First 1).Name);"
+            "Cores=($p | Measure-Object -Property NumberOfCores -Sum).Sum;"
+            "Threads=($p | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum;"
+            "Maker=(($p | Select-Object -First 1).Manufacturer);"
+            "Vmx=(($p | Select-Object -First 1).VMMonitorModeExtensions);"
+            "Fitted=($m | Measure-Object -Property Capacity -Sum).Sum;"
+            "UsableKb=$os.TotalVisibleMemorySize} | ConvertTo-Json -Compress"
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"cpu": cpu, "memory": mem}
+    row = row if isinstance(row, dict) else {}
+    name = str(row.get("Name") or "").strip()
+    if name:
+        cpu["model"] = name
+    for key, field in (("cores", "Cores"), ("threads", "Threads")):
+        n = _int_or_none(row.get(field))
+        if n:
+            cpu[key] = n
+    if row.get("Vmx") is True:
+        maker = str(row.get("Maker") or "").lower()
+        if "intel" in maker:
+            cpu["virt"] = ["vmx"]
+        elif "amd" in maker:
+            cpu["virt"] = ["svm"]
+    fitted = _int_or_none(row.get("Fitted"))
+    usable = _int_or_none(row.get("UsableKb"))
+    if fitted:
+        mem["physical_bytes"] = fitted  # sum of every DIMM's Capacity: fitted RAM
+    if usable:
+        mem["total_bytes"] = usable * 1024  # TotalVisibleMemorySize is KiB
+    elif fitted:
+        mem["total_bytes"] = fitted
+    return {"cpu": cpu, "memory": mem}
+
+
+def _win_transport(bus):
+    b = (bus or "").lower()
+    if "nvme" in b:
+        return "nvme"
+    if "sata" in b or b == "ata":
+        return "sata"
+    if "usb" in b:
+        return "usb"
+    if b in ("sd", "mmc"):
+        return "sdmmc"
+    return b or None
+
+
+def _win_storage():
+    script = (
+        "$out=@();"
+        "Get-PhysicalDisk | ForEach-Object {"
+        " $d=$_;"
+        " $parts=@(Get-Partition -DiskNumber $d.DeviceId -ErrorAction SilentlyContinue | ForEach-Object {"
+        "  $l=$_.DriveLetter; $v=$null;"
+        "  if ($l) { $v=Get-Volume -DriveLetter $l -ErrorAction SilentlyContinue };"
+        "  [pscustomobject]@{Name=$_.PartitionNumber;Size=$_.Size;Letter=$l;"
+        "   Label=$(if ($v) { $v.FileSystemLabel } else { $null });"
+        "   Fs=$(if ($v) { $v.FileSystem } else { $null })}"
+        " });"
+        " $out += [pscustomobject]@{Id=[string]$d.DeviceId;Name=$d.FriendlyName;Serial=$d.SerialNumber;"
+        "  Size=$d.Size;Media=[string]$d.MediaType;Bus=[string]$d.BusType;Health=[string]$d.HealthStatus;"
+        "  Parts=$parts}"
+        "};"
+        "$out | ConvertTo-Json -Depth 5 -Compress"
+    )
+    try:
+        rows = _win_list(_win_json(script, timeout=60))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return _win_storage_fallback()
+    disks = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        media = str(row.get("Media") or "").lower()
+        health = str(row.get("Health") or "").strip()
+        low = health.lower()
+        if health:
+            smart = {"available": True, "state": None, "temp_c": None, "hours": None,
+                     "model": (str(row.get("Name") or "").strip() or None), "firmware": None, "prefail": None,
+                     "health": "PASSED" if low == "healthy" else ("FAILED" if low == "unhealthy" else "UNKNOWN")}
+        else:
+            smart = {"available": False}
+        parts = []
+        for part in _win_list(row.get("Parts")):
+            if not isinstance(part, dict):
+                continue
+            letter = str(part.get("Letter") or "").strip()
+            parts.append({
+                "name": "Disk%sP%s" % (row.get("Id"), part.get("Name")),
+                "size_bytes": part.get("Size"),
+                "fstype": part.get("Fs"),
+                "label": part.get("Label") or None,
+                "mountpoints": [letter + ":\\"] if letter else [],
+            })
+        disks.append({
+            "name": "Disk %s" % row.get("Id"),
+            "path": "\\\\.\\PhysicalDrive%s" % row.get("Id"),
+            "model": (str(row.get("Name") or "").strip() or None),
+            "serial": _win_clean(row.get("Serial")),
+            "size_bytes": row.get("Size"),
+            "rotational": media == "hdd",
+            "transport": _win_transport(row.get("Bus")),
+            "partitions": parts,
+            "smart": smart,
+        })
+    if not disks:
+        return _win_storage_fallback()
+    disks.sort(key=lambda d: _int_or_none(str(d["name"]).split()[-1]) or 0)
+    return {"devices": disks}
+
+
+def _win_storage_fallback():
+    """Older Windows without the Storage module: Win32_DiskDrive only."""
+    try:
+        rows = _win_list(_win_json(
+            "Get-CimInstance Win32_DiskDrive | Select Model,SerialNumber,Size,InterfaceType,MediaType "
+            "| ConvertTo-Json -Compress"
+        ))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"devices": [], "note": "physical disk query unavailable"}
+    disks = []
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        iface = str(row.get("InterfaceType") or "").lower()
+        media = str(row.get("MediaType") or "").lower()
+        if "removable" in media:
+            continue
+        disks.append({
+            "name": "PHYSICALDRIVE%d" % i,
+            "path": "\\\\.\\PhysicalDrive%d" % i,
+            "model": (str(row.get("Model") or "").strip() or None),
+            "serial": _win_clean(row.get("SerialNumber")),
+            "size_bytes": row.get("Size"),
+            "rotational": None,
+            "transport": _win_transport(iface),
+            "partitions": [],
+            "smart": {"available": False},
+        })
+    return {"devices": disks}
+
+
+def _win_speed_mbps(text):
+    m = re.match(r"\s*([0-9.]+)\s*([KMG])?bps\s*$", str(text or ""), re.I)
+    if not m:
+        return None
+    value = float(m.group(1))
+    unit = (m.group(2) or "").upper()
+    if unit == "G":
+        value *= 1000.0
+    elif unit == "M":
+        pass
+    elif unit == "K":
+        value /= 1000.0
+    else:
+        value /= 1_000_000.0
+    return int(round(value)) if value > 0 else None
+
+
+def _win_network():
+    try:
+        adapters = _win_list(_win_json(
+            "Get-NetAdapter | Select Name,InterfaceDescription,MacAddress,Status,LinkSpeed,"
+            "NdisPhysicalMedium,Virtual | ConvertTo-Json -Compress"
+        ))
+        addrs = _win_list(_win_json(
+            "Get-NetIPAddress -AddressFamily IPv4 | Select InterfaceAlias,IPAddress "
+            "| ConvertTo-Json -Compress"
+        ))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"interfaces": [], "note": "Get-NetAdapter unavailable"}
+    by_alias = {}
+    for a in addrs:
+        if isinstance(a, dict) and a.get("IPAddress"):
+            by_alias.setdefault(str(a.get("InterfaceAlias") or ""), []).append(str(a.get("IPAddress")))
+    nics = []
+    for a in adapters:
+        if not isinstance(a, dict) or a.get("Virtual") is True:
+            continue  # Hyper-V / WSL / Tailscale / Bluetooth adapters are not the machine's NICs
+        name = str(a.get("Name") or "").strip()
+        mac = str(a.get("MacAddress") or "").strip().replace("-", ":").lower() or None
+        status = str(a.get("Status") or "").lower()
+        name_l = name.lower()
+        wireless = (_int_or_none(a.get("NdisPhysicalMedium")) == 9
+                    or "wi-fi" in name_l or "wlan" in name_l or "wireless" in name_l)
+        nics.append({
+            "name": name,
+            "mac": mac,
+            "state": "up" if status == "up" else "down",
+            "driver": (str(a.get("InterfaceDescription") or "").strip() or None),
+            "pci": None,
+            "wireless": wireless,
+            "speed": _win_speed_mbps(a.get("LinkSpeed")),
+            "ipv4": by_alias.get(name, []),
+        })
+    return {"interfaces": nics, "hostname": socket.gethostname()}
+
+
+def _win_gpu():
+    out = {"igpu": [], "dgpu": []}
+    try:
+        rows = _win_list(_win_json(
+            "Get-CimInstance Win32_VideoController | Select Name,AdapterCompatibility,PNPDeviceID "
+            "| ConvertTo-Json -Compress"
+        ))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return out | {"note": "Win32_VideoController unavailable"}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("Name") or "").strip()
+        pnp = str(row.get("PNPDeviceID") or "")
+        if not name or not pnp.upper().startswith("PCI\\"):
+            continue  # virtual displays / basic fallback adapters are not a GPU
+        compat = str(row.get("AdapterCompatibility") or "").lower()
+        if "nvidia" in compat:
+            vendor = "nvidia"
+        elif re.search(r"\b(amd|ati)\b", compat) or "advanced micro" in compat:
+            vendor = "amd"
+        elif "intel" in compat:
+            vendor = "intel"
+        elif "apple" in compat:
+            vendor = "apple"
+        else:
+            vendor = "other"
+        m = re.search(r"VEN_([0-9A-Fa-f]{4}).*?DEV_([0-9A-Fa-f]{4})", pnp)
+        pci_id = ("%s:%s" % (m.group(1), m.group(2))).lower() if m else None
+        entry = {"description": name, "pci_id": pci_id, "vendor": vendor}
+        if vendor == "nvidia" or re.search(r"GeForce|RTX|GTX|Radeon\s*(RX|Pro|Discrete)", name):
+            out["dgpu"].append(entry)
+        else:
+            out["igpu"].append(entry)
+    return out
+
+
+def _win_firmware():
+    out = {"mode": "legacy/bios", "secure_boot": None, "tpm": None}
+    try:
+        row = _win_json(
+            "$s='HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State';"
+            "$uefi=Test-Path $s; $sb=$null;"
+            "if ($uefi) { try { $sb=(Get-ItemProperty -Path $s -ErrorAction Stop).UEFISecureBootEnabled } catch {} };"
+            "$fw=$null;"
+            "if (-not $uefi) { try { $fw=(Get-ComputerInfo -Property BiosFirmwareType -ErrorAction Stop).BiosFirmwareType } catch {} };"
+            "[pscustomobject]@{Uefi=$uefi;SecureBoot=$sb;Bios=(Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion;Fw=$fw}"
+            " | ConvertTo-Json -Compress"
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        row = {}
+    row = row if isinstance(row, dict) else {}
+    if row.get("Uefi") is True or str(row.get("Fw") or "").lower() == "uefi":
+        out["mode"] = "uefi"
+    if row.get("SecureBoot") is not None:
+        try:
+            out["secure_boot"] = bool(int(row["SecureBoot"]))
+        except (TypeError, ValueError):
+            out["secure_boot"] = bool(row["SecureBoot"])
+    if row.get("Bios"):
+        out["version"] = str(row["Bios"]).strip()
+    try:
+        raw = _win_ps("tpmtool getdeviceinformation")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raw = ""
+    present = re.search(r"-\s*TPM Present:\s*(\w+)", raw)
+    version = re.search(r"-\s*TPM Version:\s*([0-9.]+)", raw)
+    if present and present.group(1).lower() == "true":
+        out["tpm"] = version.group(1) if version else "present"
     return out
 
 

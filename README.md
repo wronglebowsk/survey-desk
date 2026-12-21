@@ -144,7 +144,10 @@ curl -fsSL https://surveydesk.suchprotech.com/collect.py \
 Returns `{"id": "...", "url": "https://surveydesk.suchprotech.com/s/..."}`.
 The collector is stdlib-only and read-only by construction — on Linux it reads
 `/proc`, `lsblk`, `lspci`, `dmidecode`, `smartctl`; on macOS it reads `sysctl`,
-`system_profiler`, `diskutil`, `ifconfig`, `networksetup` — and writes nothing but stdout.
+`system_profiler`, `diskutil`, `ifconfig`, `networksetup`; on Windows it reads
+PowerShell CIM (`Win32_*`, `Get-PhysicalDisk`/`Get-Partition`, `Get-NetAdapter`),
+`tpmtool` and the Secure Boot registry state (no admin needed) — and writes
+nothing but stdout.
 
 ## Repo map
 
@@ -164,7 +167,7 @@ src/
   App.tsx, Home.tsx, Verdict.tsx, Catalog.tsx, ModelPanel.tsx, router.tsx, model.ts
 public/
   collect.py       survey collector (from Denstead, MIT)
-  samples/         five real machine surveys (Linux + macOS) and a partial (could-not-tell) sample
+  samples/         six real machine surveys (Linux, macOS, Windows) and a partial (could-not-tell) sample
 scripts/
   llm-proxy.mjs    bearer-token gate for a LAN model
   screenshots.mjs  Playwright capture of the flows

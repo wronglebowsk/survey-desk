@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "collector": "denstead-survey/0.1",
+  "generated_at": "2026-12-21T04:42:27+00:00",
+  "kernel": "11",
+  "identity": {
+    "vendor": "ASUS",
+    "chassis": "3"
+  },
+  "compute": {
+    "cpu": {
+      "model": "12th Gen Intel(R) Core(TM) i9-12900K",
+      "cores": 16,
+      "threads": 24,
+      "virt": []
+    },
+    "memory": {
+      "total_bytes": 68447977472,
+      "physical_bytes": 68719476736
+    }
+  },
+  "storage": {
+    "devices": [
+      {
+        "name": "Disk 0",
+        "path": "\\\\.\\PhysicalDrive0",
+        "model": "Samsung SSD 990 PRO 2TB",
+        "serial": null,
+        "size_bytes": 2000398934016,
+        "rotational": false,
+        "transport": "nvme",
+        "partitions": [
+          {
+            "name": "Disk0P1",
+            "size_bytes": 1800358854656,
+            "fstype": "NTFS",
+            "label": "990Pro",
+            "mountpoints": [
+              "E:\\"
+            ]
+          }
+        ],
+        "smart": {
+          "available": true,
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": "Samsung SSD 990 PRO 2TB",
+          "firmware": null,
+          "prefail": null,
+          "health": "PASSED"
+        }
+      },
+      {
+        "name": "Disk 1",
+        "path": "\\\\.\\PhysicalDrive1",
+        "model": "Samsung SSD 980 PRO 2TB",
+        "serial": null,
+        "size_bytes": 2000398934016,
+        "rotational": false,
+        "transport": "nvme",
+        "partitions": [
+          {
+            "name": "Disk1P1",
+            "size_bytes": 104857600,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "Disk1P2",
+            "size_bytes": 16777216,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "Disk1P3",
+            "size_bytes": 1799587102720,
+            "fstype": "NTFS",
+            "label": null,
+            "mountpoints": [
+              "D:\\"
+            ]
+          },
+          {
+            "name": "Disk1P4",
+            "size_bytes": 648019968,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          }
+        ],
+        "smart": {
+          "available": true,
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": "Samsung SSD 980 PRO 2TB",
+          "firmware": null,
+          "prefail": null,
+          "health": "PASSED"
+        }
+      },
+      {
+        "name": "Disk 2",
+        "path": "\\\\.\\PhysicalDrive2",
+        "model": "Samsung SSD 990 EVO Plus 4TB",
+        "serial": null,
+        "size_bytes": 4000787030016,
+        "rotational": false,
+        "transport": "nvme",
+        "partitions": [
+          {
+            "name": "Disk2P1",
+            "size_bytes": 16777216,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "Disk2P2",
+            "size_bytes": 3599053619200,
+            "fstype": "NTFS",
+            "label": null,
+            "mountpoints": [
+              "C:\\"
+            ]
+          },
+          {
+            "name": "Disk2P3",
+            "size_bytes": 962592768,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "Disk2P4",
+            "size_bytes": 1127219200,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          },
+          {
+            "name": "Disk2P5",
+            "size_bytes": 398950662144,
+            "fstype": null,
+            "label": null,
+            "mountpoints": []
+          }
+        ],
+        "smart": {
+          "available": true,
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": "Samsung SSD 990 EVO Plus 4TB",
+          "firmware": null,
+          "prefail": null,
+          "health": "PASSED"
+        }
+      },
+      {
+        "name": "Disk 3",
+        "path": "\\\\.\\PhysicalDrive3",
+        "model": "PCIe SSD",
+        "serial": null,
+        "size_bytes": 2000398934016,
+        "rotational": false,
+        "transport": "nvme",
+        "partitions": [
+          {
+            "name": "Disk3P1",
+            "size_bytes": 2000397795328,
+            "fstype": "NTFS",
+            "label": "2TB3",
+            "mountpoints": [
+              "F:\\"
+            ]
+          }
+        ],
+        "smart": {
+          "available": true,
+          "state": null,
+          "temp_c": null,
+          "hours": null,
+          "model": "PCIe SSD",
+          "firmware": null,
+          "prefail": null,
+          "health": "PASSED"
+        }
+      }
+    ]
+  },
+  "network": {
+    "interfaces": [
+      {
+        "name": "Wi-Fi",
+        "mac": "a8:64:f1:ea:7e:0f",
+        "state": "down",
+        "driver": "Intel(R) Wi-Fi 6 AX201 160MHz",
+        "pci": null,
+        "wireless": true,
+        "speed": null,
+        "ipv4": [
+          "169.254.180.248"
+        ]
+      },
+      {
+        "name": "Ethernet 2",
+        "mac": "50:eb:f6:7e:bb:76",
+        "state": "up",
+        "driver": "Intel(R) Ethernet Controller (3) I225-V",
+        "pci": null,
+        "wireless": false,
+        "speed": 2500,
+        "ipv4": [
+          "192.168.1.200"
+        ]
+      }
+    ],
+    "hostname": "12900k"
+  },
+  "gpu": {
+    "igpu": [
+      {
+        "description": "Intel(R) UHD Graphics 770",
+        "pci_id": "8086:4680",
+        "vendor": "intel"
+      }
+    ],
+    "dgpu": [
+      {
+        "description": "NVIDIA GeForce RTX 5070 Ti",
+        "pci_id": "10de:2c05",
+        "vendor": "nvidia"
+      }
+    ]
+  },
+  "firmware": {
+    "mode": "uefi",
+    "secure_boot": true,
+    "tpm": "2.0",
+    "version": "4505"
+  },
+  "sensors": {
+    "temps_c": {},
+    "fans_rpm": {}
+  },
+  "errors": []
+}
