@@ -52,3 +52,6 @@ Formatting pass on the "What to run first" notes: sentence case ("Replaces …",
 
 ### 2026-12-21 - 0ac5206
 "What to run first" now tells a story per step instead of terse notes. `planStory` (convex/lib/assess.ts) composes a code-written paragraph from catalog text and measured facts only: the entry's role sentence, who leans on it ("Forgejo, Jellyfin and 5 more lean on it, so it goes in before them"), what infrastructure it wants underneath (PostgreSQL, Redis), what it depends on, what it replaces, and the GPU advice sentence ("Video transcoding on NVIDIA GeForce RTX 5070 Ti (15.9 GiB)" / "No NVIDIA / AMD / APPLE GPU for LLM inference — runs on CPU (has UHD Graphics)"). The measured needs line stays as small print; the story is also in the verdict query and desk context so the agent can quote it. 43 tests.
+
+### 2026-12-21 - 37f7e48
+Fixed "What to run first" recommending Ollama on a machine that would only run it on CPU. `buildPlan` now drops from the plan any entry whose `gpuNeeds` exists and whose `gpuAdvice.state` is "cpu", plus anything that transitively depends on it (Open WebUI) — they stay in the fits bucket with their note. Unmeasured GPUs stay eligible. n100 plan is now Caddy, Jellyfin, ntfy, CUPS + SANE; the desktop still gets Ollama. 47 tests.
