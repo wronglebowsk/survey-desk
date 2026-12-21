@@ -12,7 +12,7 @@ import {
   unreadSections,
   type CatalogEntry,
 } from "../convex/lib/assess";
-import { templateAnswer, templateNarrative, type DeskContext } from "../convex/lib/template";
+import { templateNarrative, type DeskContext } from "../convex/lib/template";
 
 const CATALOG: CatalogEntry[] = [
   {
@@ -298,21 +298,5 @@ describe("template desk (no model)", () => {
     const text = templateNarrative(deskContext(s));
     expect(text).toContain("None of the 4 apps in the catalog could be judged");
     expect(text).toContain("not a no");
-  });
-
-  test("answers a fit question, a miss question and an unknown question from facts", () => {
-    const ctx = deskContext(survey({}));
-    expect(templateAnswer("Can it run Tiny?", ctx)).toContain("Tiny fits");
-    const miss = templateAnswer("Can it run Photos?", ctx);
-    expect(miss).toContain("Photos does not fit");
-    expect(miss).toContain("needs 4 GiB RAM, this machine has 2.80 GiB");
-    expect(templateAnswer("what should I run first?", ctx)).toContain("Start with");
-  });
-
-  test("answers an unknown app as undecided, with the missing reading named", () => {
-    const ctx = deskContext(survey({ dropGroup: "compute", devices: BIG_DISK, gpu: IGPU }));
-    const a = templateAnswer("Can it run Photos?", ctx);
-    expect(a).toContain("undecided, not a no");
-    expect(a).toContain("RAM");
   });
 });

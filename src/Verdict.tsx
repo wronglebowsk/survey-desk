@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import * as Sentry from "@sentry/react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { Link } from "./router";
-import { askModelArgs, type ModelPref } from "./model";
-import { errText, fmtDate, type Config } from "./types";
+import { hasModel, modelArg, type ModelPref } from "./model";
+import { errText, fmtDate } from "./types";
 
 const SUGGESTIONS = [
   "What can it run?",
@@ -19,8 +19,7 @@ function fmtNum(n: number | null, unit: string): string {
 
 export default function Verdict(props: {
   id: string;
-  pref: ModelPref;
-  config: Config | undefined;
+  pref: ModelPref | null;
   openModel: () => void;
 }) {
   const surveyId = props.id as Id<"surveys">;
@@ -28,6 +27,7 @@ export default function Verdict(props: {
   const messages = useQuery(api.chat.list, { surveyId });
   const setRole = useMutation(api.surveys.setRole);
   const ask = useAction(api.desk.ask);
+  const explain = useAction(api.desk.explain);
 
   const [roleDraft, setRoleDraft] = useState<string | null>(null);
   const [roleSaving, setRoleSaving] = useState(false);
@@ -35,6 +35,8 @@ export default function Verdict(props: {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [redrafting, setRedrafting] = useState(false);
+  const explained = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!verdict) return;
@@ -53,6 +55,20 @@ export default function Verdict(props: {
       setRoleDraft(verdict.role ?? verdict.examples[0]?.sentence ?? "");
     }
   }, [verdict, roleDraft]);
+
+  // When a model is added, redraft the baseline verdict narrative with it (once).
+  useEffect(() => {
+    if (!verdict || !hasModel(props.pref)) return;
+    if (verdict.narrativeBy && verdict.narrativeBy !== "template") return;
+    const pref = props.pref;
+    const key = `${verdict.id}|${pref.baseUrl}|${pref.model}`;
+    if (explained.current.has(key)) return;
+    explained.current.add(key);
+    setRedrafting(true);
+    explain({ surveyId, model: modelArg(pref) })
+      .catch((e) => Sentry.captureException(e))
+      .finally(() => setRedrafting(false));
+  }, [verdict, props.pref, explain, surveyId]);
 
   if (verdict === undefined) {
     return (
@@ -95,11 +111,15 @@ export default function Verdict(props: {
   async function onAsk(q: string) {
     const text = q.trim();
     if (!text || asking) return;
+    if (!hasModel(props.pref)) {
+      setChatError("Add a model first — Survey Desk does not ship one.");
+      return;
+    }
     setQuestion("");
     setAsking(true);
     setChatError(null);
     try {
-      await ask({ surveyId, question: text, ...askModelArgs(props.pref) });
+      await ask({ surveyId, question: text, model: modelArg(props.pref) });
     } catch (e) {
       Sentry.captureException(e);
       setChatError(errText(e));
@@ -120,14 +140,10 @@ export default function Verdict(props: {
     if (p.counts.unknown !== c.counts.unknown) changes.push(`Could not tell: ${p.counts.unknown} → ${c.counts.unknown}`);
   }
 
-  const modelLine =
-    props.pref.mode === "own"
-      ? props.pref.model.trim() || "your model"
-      : props.pref.mode === "off"
-        ? "no model"
-        : props.config?.hasDefaultModel
-          ? (props.config.defaultModel ?? "site model")
-          : "no model connected";
+  const modelReady = hasModel(props.pref);
+  const modelLine = hasModel(props.pref) ? props.pref.model.trim() : "no model yet";
+  const narrativeBy = verdict.narrativeBy ?? null;
+  const narrativeIsTemplate = !narrativeBy || narrativeBy === "template";
 
   return (
     <div className="page verdict">
@@ -163,7 +179,11 @@ export default function Verdict(props: {
         <div className="card-head">
           <h2>What this machine can be</h2>
           <span className="badge" title="Who wrote this paragraph">
-            {verdict.narrativeBy ? `drafted by ${verdict.narrativeBy}` : "drafting…"}
+            {redrafting
+              ? "your model is drafting…"
+              : narrativeIsTemplate
+                ? "code draft — add a model to redraft"
+                : `drafted by ${narrativeBy}`}
           </span>
         </div>
         {verdict.narrative ? (
@@ -173,7 +193,8 @@ export default function Verdict(props: {
         )}
         <p className="fineprint">
           Every number in this verdict is computed from the survey; a model may phrase it, never
-          invent it.
+          invent it. Without a model this paragraph is assembled in code from the same facts — add a
+          model to redraft it in prose.
         </p>
       </section>
 
@@ -336,47 +357,68 @@ export default function Verdict(props: {
             model: {modelLine}
           </button>
         </div>
-        <div className="chat">
-          {(messages ?? []).length === 0 && (
-            <p className="muted small">
-              Ask about this machine. The desk answers from the same measured facts and tools — a
-              model phrases the answer, it never invents a number.
+        {!modelReady ? (
+          <div className="model-gate">
+            <p>
+              A model is required to answer questions. Survey Desk does not ship one — add any
+              OpenAI-compatible endpoint; your key stays in this browser.
             </p>
-          )}
-          {(messages ?? []).map((m) => (
-            <div className={`msg ${m.role}`} key={m.id}>
-              <span className="msg-text">{m.text}</span>
-              {m.role === "assistant" && m.model && <span className="msg-model">{m.model}</span>}
-            </div>
-          ))}
-          {asking && <div className="msg assistant pending">Thinking…</div>}
-        </div>
-        {chatError && <div className="alert small">{chatError}</div>}
-        <form
-          className="ask-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onAsk(question);
-          }}
-        >
-          <input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Can it run Immich? What should I run first?"
-            maxLength={600}
-            disabled={asking}
-          />
-          <button className="btn" type="submit" disabled={asking || !question.trim()}>
-            Ask
-          </button>
-        </form>
-        <div className="examples">
-          {SUGGESTIONS.map((s) => (
-            <button key={s} className="chip clickable" onClick={() => void onAsk(s)} disabled={asking}>
-              {s}
+            <button className="btn" onClick={props.openModel}>
+              Add a model
             </button>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="chat">
+              {(messages ?? []).length === 0 && (
+                <p className="muted small">
+                  Ask about this machine. The desk answers from the same measured facts and tools —
+                  a model phrases the answer, it never invents a number.
+                </p>
+              )}
+              {(messages ?? []).map((m) => (
+                <div className={`msg ${m.role}`} key={m.id}>
+                  <span className="msg-text">{m.text}</span>
+                  {m.role === "assistant" && m.model && (
+                    <span className="msg-model">{m.model}</span>
+                  )}
+                </div>
+              ))}
+              {asking && <div className="msg assistant pending">Thinking…</div>}
+            </div>
+            {chatError && <div className="alert small">{chatError}</div>}
+            <form
+              className="ask-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void onAsk(question);
+              }}
+            >
+              <input
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="Can it run Immich? What should I run first?"
+                maxLength={600}
+                disabled={asking}
+              />
+              <button className="btn" type="submit" disabled={asking || !question.trim()}>
+                Ask
+              </button>
+            </form>
+            <div className="examples">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  className="chip clickable"
+                  onClick={() => void onAsk(s)}
+                  disabled={asking}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       <p className="backline">

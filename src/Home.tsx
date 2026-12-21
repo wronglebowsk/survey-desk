@@ -234,10 +234,10 @@ export default function Home(props: { siteUrl: string; config: Config | undefine
             13-app catalog in realtime. The numbers are code; every claim quotes the measurement.
           </li>
           <li>
-            <strong>Advise.</strong> A Mastra agent (when a model is connected — the site's or
-            yours) writes the plain-language verdict, drafts a role sentence, and answers
-            follow-ups using tools over the same facts. With no model, measured templates do the
-            same job.
+            <strong>Advise.</strong> Add a model — any OpenAI-compatible endpoint, your key in your
+            own browser — and a Mastra agent writes the plain-language verdict, drafts a role
+            sentence and answers follow-ups with tools over the same facts. Without one, the desk
+            drafts the paragraph in code from the measured facts and the buckets still stand.
           </li>
         </ol>
       </section>

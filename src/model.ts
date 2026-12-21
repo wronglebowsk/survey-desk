@@ -1,52 +1,40 @@
-export type ModelPref =
-  | { mode: "default" }
-  | { mode: "own"; baseUrl: string; model: string; apiKey: string }
-  | { mode: "off" };
+export type ModelPref = { baseUrl: string; model: string; apiKey: string };
 
 const KEY = "surveydesk.model.v1";
 
-export function loadModelPref(): ModelPref {
+/** A configured model, or null when the visitor has not added one yet. */
+export function loadModelPref(): ModelPref | null {
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (!raw) return { mode: "default" };
-    const parsed = JSON.parse(raw) as Partial<ModelPref> & { mode?: string };
-    if (parsed.mode === "own") {
-      return {
-        mode: "own",
-        baseUrl: String((parsed as { baseUrl?: string }).baseUrl ?? ""),
-        model: String((parsed as { model?: string }).model ?? ""),
-        apiKey: String((parsed as { apiKey?: string }).apiKey ?? ""),
-      };
-    }
-    if (parsed.mode === "off") return { mode: "off" };
-    return { mode: "default" };
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const baseUrl = String(parsed.baseUrl ?? "").trim();
+    const model = String(parsed.model ?? "").trim();
+    if (!baseUrl || !model) return null;
+    return { baseUrl, model, apiKey: String(parsed.apiKey ?? "").trim() };
   } catch {
-    return { mode: "default" };
+    return null;
   }
 }
 
-export function saveModelPref(pref: ModelPref): void {
+export function saveModelPref(pref: ModelPref | null): void {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(pref));
+    if (pref) window.localStorage.setItem(KEY, JSON.stringify(pref));
+    else window.localStorage.removeItem(KEY);
   } catch {
     /* private mode: the preference just does not persist */
   }
 }
 
-/** The part of the ask() arguments that comes from the visitor's model choice. */
-export function askModelArgs(pref: ModelPref): {
-  model?: { baseUrl: string; model: string; apiKey: string };
-  noModel?: boolean;
-} {
-  if (pref.mode === "off") return { noModel: true };
-  if (pref.mode === "own" && pref.baseUrl.trim() && pref.model.trim()) {
-    return {
-      model: {
-        baseUrl: pref.baseUrl.trim(),
-        model: pref.model.trim(),
-        apiKey: pref.apiKey.trim(),
-      },
-    };
-  }
-  return {};
+export function hasModel(pref: ModelPref | null): pref is ModelPref {
+  return Boolean(pref && pref.baseUrl.trim() && pref.model.trim());
+}
+
+/** The model argument sent with every desk request. */
+export function modelArg(pref: ModelPref): { baseUrl: string; model: string; apiKey: string } {
+  return {
+    baseUrl: pref.baseUrl.trim(),
+    model: pref.model.trim(),
+    apiKey: pref.apiKey.trim(),
+  };
 }

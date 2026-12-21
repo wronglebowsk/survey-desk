@@ -6,15 +6,15 @@ import Home from "./Home";
 import Verdict from "./Verdict";
 import Catalog from "./Catalog";
 import ModelPanel from "./ModelPanel";
-import { loadModelPref, saveModelPref, type ModelPref } from "./model";
+import { loadModelPref, saveModelPref, hasModel, type ModelPref } from "./model";
 
 export default function App() {
   const route = useRoute();
   const config = useQuery(api.config.get);
-  const [pref, setPrefState] = useState<ModelPref>(() => loadModelPref());
+  const [pref, setPrefState] = useState<ModelPref | null>(() => loadModelPref());
   const [modelOpen, setModelOpen] = useState(false);
 
-  const setPref = (p: ModelPref) => {
+  const setPref = (p: ModelPref | null) => {
     setPrefState(p);
     saveModelPref(p);
   };
@@ -26,14 +26,7 @@ export default function App() {
       ".convex.site",
     );
 
-  const modelLabel =
-    pref.mode === "own"
-      ? pref.model.trim() || "your model"
-      : pref.mode === "off"
-        ? "no model"
-        : config?.hasDefaultModel
-          ? (config.defaultModel ?? "site model")
-          : "template only";
+  const modelLabel = hasModel(pref) ? pref.model.trim() : "add a model";
 
   return (
     <div className="app">
@@ -55,9 +48,9 @@ export default function App() {
             <button
               className="model-chip"
               onClick={() => setModelOpen(true)}
-              title="Choose which model answers questions"
+              title="Add or change the model that answers questions"
             >
-              <span className="dot" data-mode={pref.mode} />
+              <span className="dot" data-mode={hasModel(pref) ? "own" : "none"} />
               {modelLabel}
             </button>
           </nav>
@@ -67,12 +60,7 @@ export default function App() {
       <main>
         {route.name === "home" && <Home siteUrl={siteUrl} config={config} />}
         {route.name === "verdict" && (
-          <Verdict
-            id={route.id}
-            pref={pref}
-            config={config}
-            openModel={() => setModelOpen(true)}
-          />
+          <Verdict id={route.id} pref={pref} openModel={() => setModelOpen(true)} />
         )}
         {route.name === "catalog" && <Catalog />}
       </main>
@@ -94,7 +82,6 @@ export default function App() {
       {modelOpen && (
         <ModelPanel
           pref={pref}
-          config={config}
           onSave={(p) => {
             setPref(p);
             setModelOpen(false);

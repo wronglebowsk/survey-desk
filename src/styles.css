@@ -161,10 +161,10 @@ p {
   background: var(--accent);
 }
 .dot[data-mode="own"] {
-  background: var(--amber);
+  background: var(--accent);
 }
-.dot[data-mode="off"] {
-  background: var(--muted);
+.dot[data-mode="none"] {
+  background: var(--amber);
 }
 
 /* ---------- page frame ---------- */
@@ -719,6 +719,21 @@ main {
   margin: 12px 0;
   max-height: 420px;
   overflow-y: auto;
+}
+.model-gate {
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.model-gate p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 .msg {
   display: flex;

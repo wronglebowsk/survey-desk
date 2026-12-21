@@ -4,12 +4,11 @@ import process from "node:process";
 import { Agent } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
 import * as Sentry from "@sentry/node";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { z } from "zod";
-import { action, internalAction } from "./_generated/server";
+import { action } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { DeskContext } from "./lib/template";
-import { templateAnswer, templateNarrative } from "./lib/template";
 
 if (process.env.SENTRY_DSN) {
   Sentry.init({
@@ -34,33 +33,22 @@ type ModelSpec =
 
 type ByoModel = { baseUrl: string; model: string; apiKey: string };
 
-/**
- * The deployment's default model — any OpenAI-compatible endpoint.
- * No model configured is a supported state: the desk answers from measured
- * templates and every verdict is still complete.
- */
-function envModel(): ModelSpec | null {
-  const baseUrl = process.env.LLM_BASE_URL;
-  const model = process.env.LLM_MODEL;
-  if (!baseUrl || !model) return null;
-  return {
-    id: `custom/${model}`,
-    url: baseUrl,
-    apiKey: process.env.LLM_API_KEY || "local",
-    api: "chat",
-  };
-}
+const modelArg = v.object({ baseUrl: v.string(), model: v.string(), apiKey: v.string() });
 
-/** A visitor's own model, passed per request from the browser and never stored. */
-function byoModel(m: ByoModel | undefined): ModelSpec | null {
-  if (!m) return null;
-  const baseUrl = String(m.baseUrl ?? "").trim();
-  const model = String(m.model ?? "").trim();
-  if (!baseUrl || !model) return null;
+/**
+ * Survey Desk ships no model: every agent call carries the visitor's own
+ * OpenAI-compatible endpoint. A missing or incomplete model is refused loudly.
+ */
+function modelFrom(m: ByoModel | null | undefined): ModelSpec {
+  const baseUrl = String(m?.baseUrl ?? "").trim();
+  const model = String(m?.model ?? "").trim();
+  if (!baseUrl || !model) {
+    throw new ConvexError("Add a model first — Survey Desk does not ship one.");
+  }
   return {
     id: `custom/${model}`,
     url: baseUrl,
-    apiKey: String(m.apiKey ?? "").trim() || "no-key",
+    apiKey: String(m?.apiKey ?? "").trim() || "no-key",
     api: "chat",
   };
 }
@@ -94,50 +82,48 @@ const EXPLAIN_INSTRUCTIONS = [
   "If FACTS.plan has an entry, end with the single most useful first step, naming that app.",
 ].join(" ");
 
-export const explain = internalAction({
-  args: { surveyId: v.id("surveys") },
+/**
+ * Redraft the stored baseline narrative in plain prose using the visitor's own
+ * model. The baseline is written in code when the survey is stored; this action
+ * upgrades it and leaves it alone if the model does not answer.
+ */
+export const explain = action({
+  args: { surveyId: v.id("surveys"), model: modelArg },
   handler: async (ctx, args) => {
+    const model = modelFrom(args.model);
     const facts: DeskContext | null = await ctx.runQuery(api.surveys.context, {
       id: args.surveyId,
     });
-    if (!facts) return null;
+    if (!facts) return { ok: false, by: null };
 
-    let narrative = templateNarrative(facts);
-    let by = "template";
-
-    const model = envModel();
-    if (model) {
-      try {
-        const agent = new Agent({
-          id: "survey-desk-explainer",
-          name: "Survey Desk",
-          instructions: EXPLAIN_INSTRUCTIONS,
-          model,
-        });
-        const res = await withTimeout(
-          agent.generate(`FACTS:\n${JSON.stringify(facts)}`, {
-            maxSteps: 2,
-            modelSettings: { temperature: 0.3 },
-          }),
-          60_000,
-          "Mastra explain",
-        );
-        const text = cleanText(res.text);
-        if (text.length >= 40 && text.length <= 1200) {
-          narrative = text;
-          by = modelName(model);
-        }
-      } catch (err) {
-        reportError(err, "explain");
-      }
+    try {
+      const agent = new Agent({
+        id: "survey-desk-explainer",
+        name: "Survey Desk",
+        instructions: EXPLAIN_INSTRUCTIONS,
+        model,
+      });
+      const res = await withTimeout(
+        agent.generate(`FACTS:\n${JSON.stringify(facts)}`, {
+          maxSteps: 2,
+          modelSettings: { temperature: 0.3 },
+        }),
+        60_000,
+        "Mastra explain",
+      );
+      const text = cleanText(res.text);
+      if (text.length < 40 || text.length > 1200) return { ok: false, by: null };
+      const by = modelName(model);
+      await ctx.runMutation(internal.surveys.setNarrative, {
+        id: args.surveyId,
+        narrative: text,
+        by,
+      });
+      return { ok: true, by };
+    } catch (err) {
+      reportError(err, "explain");
+      return { ok: false, by: null };
     }
-
-    await ctx.runMutation(internal.surveys.setNarrative, {
-      id: args.surveyId,
-      narrative,
-      by,
-    });
-    return { by };
   },
 });
 
@@ -159,6 +145,7 @@ function makeDeskTools(facts: DeskContext) {
       describe: facts.describe,
       spec: facts.spec,
       unread: facts.unread,
+      unmeasured: facts.unmeasured,
       counts: facts.counts,
     }),
   });
@@ -209,18 +196,13 @@ function makeDeskTools(facts: DeskContext) {
   return { machineFacts, catalogFit, runPlan };
 }
 
+/** Ask the desk a question. A model is required — the visitor's own, sent per request. */
 export const ask = action({
-  args: {
-    surveyId: v.id("surveys"),
-    question: v.string(),
-    noModel: v.optional(v.boolean()),
-    model: v.optional(
-      v.object({ baseUrl: v.string(), model: v.string(), apiKey: v.string() }),
-    ),
-  },
+  args: { surveyId: v.id("surveys"), question: v.string(), model: modelArg },
   handler: async (ctx, args) => {
     const question = args.question.trim().slice(0, 600);
     if (!question) return { text: "", model: "none" };
+    const model = modelFrom(args.model);
     const facts: DeskContext | null = await ctx.runQuery(api.surveys.context, {
       id: args.surveyId,
     });
@@ -233,43 +215,37 @@ export const ask = action({
     });
 
     let text = "";
-    let used = "template";
-
-    const model = args.noModel ? null : byoModel(args.model) ?? envModel();
-    if (model) {
-      try {
-        const tools = makeDeskTools(facts);
-        const agent = new Agent({
-          id: "survey-desk-clerk",
-          name: "Survey Desk clerk",
-          instructions: CLERK_INSTRUCTIONS,
-          model,
-          tools,
-        });
-        const prompt = [
-          `Machine: ${facts.describe}.`,
-          `Fits ${facts.counts.fits} of ${facts.counts.catalog}; misses ${facts.counts.misses}; unknown ${facts.counts.unknown}.`,
-          `Not measured: ${facts.unmeasured.length ? facts.unmeasured.join(", ") : "none"}.`,
-          ``,
-          `Question: ${question}`,
-        ].join("\n");
-        const res = await withTimeout(
-          agent.generate(prompt, { maxSteps: 4, modelSettings: { temperature: 0.2 } }),
-          75_000,
-          "Mastra ask",
-        );
-        const cleaned = cleanText(res.text);
-        if (cleaned.length >= 2) {
-          text = cleaned.slice(0, 1200);
-          used = modelName(model);
-        }
-      } catch (err) {
-        reportError(err, "ask");
-      }
+    let used = modelName(model);
+    try {
+      const tools = makeDeskTools(facts);
+      const agent = new Agent({
+        id: "survey-desk-clerk",
+        name: "Survey Desk clerk",
+        instructions: CLERK_INSTRUCTIONS,
+        model,
+        tools,
+      });
+      const prompt = [
+        `Machine: ${facts.describe}.`,
+        `Fits ${facts.counts.fits} of ${facts.counts.catalog}; misses ${facts.counts.misses}; unknown ${facts.counts.unknown}.`,
+        `Not measured: ${facts.unmeasured.length ? facts.unmeasured.join(", ") : "none"}.`,
+        ``,
+        `Question: ${question}`,
+      ].join("\n");
+      const res = await withTimeout(
+        agent.generate(prompt, { maxSteps: 4, modelSettings: { temperature: 0.2 } }),
+        75_000,
+        "Mastra ask",
+      );
+      const cleaned = cleanText(res.text);
+      if (cleaned.length >= 2) text = cleaned.slice(0, 1200);
+    } catch (err) {
+      reportError(err, "ask");
     }
     if (!text) {
-      text = templateAnswer(question, facts);
-      used = "template";
+      text =
+        "The model did not answer — it may have timed out, refused the request, or the endpoint or model name may be wrong. Check the model settings and try again.";
+      used = "error";
     }
 
     await ctx.runMutation(internal.chat.append, {

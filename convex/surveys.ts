@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   assess,
@@ -17,7 +16,7 @@ import {
   type MachineSpec,
   type Verdict,
 } from "./lib/assess";
-import type { DeskContext } from "./lib/template";
+import { templateNarrative, type DeskContext } from "./lib/template";
 
 function isObj(v: unknown): v is Record<string, any> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -73,6 +72,61 @@ function validateSurvey(raw: unknown): asserts raw is Record<string, any> {
   }
 }
 
+/** Everything the desk agent (and the baseline narrative) needs, computed from one survey. */
+function buildDeskContext(
+  id: string,
+  label: string | null,
+  raw: any,
+  unread: string[],
+  entries: CatalogEntry[],
+): DeskContext {
+  const spec = machine(raw);
+  const v = verdictOf(raw, entries);
+  const plan = buildPlan(v);
+  const ex = examples(v);
+  return {
+    id,
+    label,
+    describe: describe(spec),
+    spec,
+    unread,
+    unmeasured: unmeasured(spec),
+    fits: v.fits.map((e) => ({
+      slug: e.slug,
+      name: e.name,
+      needs: requirement(e),
+      replaces: e.replaces,
+    })),
+    misses: v.misses.map((e) => ({
+      slug: e.slug,
+      name: e.name,
+      needs: requirement(e),
+      why: e.why,
+    })),
+    unknown: v.unknown.map((e) => ({
+      slug: e.slug,
+      name: e.name,
+      needs: requirement(e),
+      unknown: e.unknown,
+    })),
+    plan: plan.map((e) => ({
+      slug: e.slug,
+      name: e.name,
+      needs: requirement(e),
+      replaces: e.replaces,
+      requires: e.requires,
+      why: e.why,
+    })),
+    examples: ex.map((e) => ({ name: e.name, sentence: e.sentence })),
+    counts: {
+      catalog: entries.length,
+      fits: v.fits.length,
+      misses: v.misses.length,
+      unknown: v.unknown.length,
+    },
+  };
+}
+
 async function insertSurvey(
   ctx: MutationCtx,
   args: { raw: any; source: "upload" | "paste" | "demo" | "collector"; label?: string },
@@ -80,23 +134,28 @@ async function insertSurvey(
   validateSurvey(args.raw);
   const spec = machine(args.raw);
   const machineKey = machineKeyOf(args.raw);
+  const unread = unreadSections(args.raw);
+  const label = args.label?.trim().slice(0, 80) || undefined;
   const prior = await ctx.db
     .query("surveys")
     .withIndex("by_machine", (q) => q.eq("machineKey", machineKey))
     .collect();
   const id = await ctx.db.insert("surveys", {
-    label: args.label?.trim().slice(0, 80) || undefined,
+    label,
     source: args.source,
     machineKey,
     schemaVersion: 1,
     raw: args.raw,
     headline: describe(spec),
-    unread: unreadSections(args.raw),
+    unread,
     createdAt: Date.now(),
   });
-  // The desk writes its narrative asynchronously; the verdict itself is derived
-  // synchronously in the `verdict` query and is complete without any model.
-  await ctx.scheduler.runAfter(0, internal.desk.explain, { surveyId: id });
+  // Baseline narrative is assembled in code from the measured facts, so every
+  // verdict is complete the moment it is stored. A visitor's own model can
+  // redraft it in prose via `desk.explain`; the site ships no model.
+  const entries = await entriesOf(ctx);
+  const dctx = buildDeskContext(id, label ?? null, args.raw, unread, entries);
+  await ctx.db.patch(id, { narrative: templateNarrative(dctx), narrativeBy: "template" });
   return { id, returning: prior.length > 0 };
 }
 
@@ -249,57 +308,19 @@ export const verdict = query({
   },
 });
 
-/** Compact facts the desk agent (and the template fallback) work from. */
+/** Compact facts the desk agent works from. */
 export const context = query({
   args: { id: v.id("surveys") },
   handler: async (ctx, args): Promise<DeskContext | null> => {
     const survey = await ctx.db.get(args.id);
     if (!survey) return null;
     const entries = await entriesOf(ctx);
-    const spec = machine(survey.raw);
-    const v = verdictOf(survey.raw, entries);
-    const plan = buildPlan(v);
-    const ex = examples(v);
-    return {
-      id: survey._id,
-      label: survey.label ?? null,
-      describe: describe(spec),
-      spec,
-      unread: survey.unread,
-      unmeasured: unmeasured(spec),
-      fits: v.fits.map((e) => ({
-        slug: e.slug,
-        name: e.name,
-        needs: requirement(e),
-        replaces: e.replaces,
-      })),
-      misses: v.misses.map((e) => ({
-        slug: e.slug,
-        name: e.name,
-        needs: requirement(e),
-        why: e.why,
-      })),
-      unknown: v.unknown.map((e) => ({
-        slug: e.slug,
-        name: e.name,
-        needs: requirement(e),
-        unknown: e.unknown,
-      })),
-      plan: plan.map((e) => ({
-        slug: e.slug,
-        name: e.name,
-        needs: requirement(e),
-        replaces: e.replaces,
-        requires: e.requires,
-        why: e.why,
-      })),
-      examples: ex.map((e) => ({ name: e.name, sentence: e.sentence })),
-      counts: {
-        catalog: entries.length,
-        fits: v.fits.length,
-        misses: v.misses.length,
-        unknown: v.unknown.length,
-      },
-    };
+    return buildDeskContext(
+      survey._id,
+      survey.label ?? null,
+      survey.raw,
+      survey.unread,
+      entries,
+    );
   },
 });

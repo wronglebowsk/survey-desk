@@ -1,6 +1,4 @@
 export type Config = {
-  defaultModel: string | null;
-  hasDefaultModel: boolean;
   firecrawl: boolean;
   sentry: boolean;
   appUrl: string | null;

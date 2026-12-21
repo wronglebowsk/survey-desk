@@ -1,9 +1,9 @@
 /**
- * The desk without a model.
+ * The baseline verdict narrative, written in code.
  *
- * Every word here is assembled from measured facts — nothing is invented, so
- * the app is complete when no model is connected and a model's draft is a
- * richer version of the same shape, not a prerequisite for it.
+ * Every word here is assembled from measured facts — nothing is invented. It
+ * is stored with every survey so the verdict is complete before any model is
+ * added; a visitor's own model can redraft it in prose via `desk.explain`.
  */
 import type { MachineSpec } from "./assess";
 
@@ -96,71 +96,4 @@ export function templateNarrative(c: DeskContext): string {
   }
 
   return parts.join(" ");
-}
-
-function squash(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function findApp(question: string, c: DeskContext) {
-  const q = squash(question);
-  const all = [
-    ...c.fits.map((e) => ({ kind: "fits" as const, e })),
-    ...c.misses.map((e) => ({ kind: "misses" as const, e })),
-    ...c.unknown.map((e) => ({ kind: "unknown" as const, e })),
-  ];
-  for (const item of all) {
-    if (q.includes(squash(item.e.name)) || q.includes(squash(item.e.slug))) return item;
-  }
-  return null;
-}
-
-/** A deterministic answer used when no model is connected. */
-export function templateAnswer(question: string, c: DeskContext): string {
-  const hit = findApp(question, c);
-  if (hit) {
-    if (hit.kind === "fits") {
-      return (
-        `${hit.e.name} fits: it needs ${hit.e.needs}, and this machine meets every requirement that was measured.` +
-        (hit.e.replaces.length ? ` It replaces ${listWords(hit.e.replaces)}.` : "")
-      );
-    }
-    if (hit.kind === "misses") {
-      const m = hit.e as { why: string[]; needs: string };
-      return `${hit.e.name} does not fit: ${m.why.join("; ")}. It needs ${m.needs}.`;
-    }
-    const u = hit.e as { unknown: string[]; needs: string };
-    return (
-      `${hit.e.name} is undecided, not a no: ${listWords(u.unknown)} ${u.unknown.length === 1 ? "was" : "were"} not measured in this survey, ` +
-      `so the desk will not call it a miss. It needs ${u.needs}.`
-    );
-  }
-  const q = question.toLowerCase();
-  if (/(first|start|run|deploy|install|next)/.test(q) && c.plan.length > 0) {
-    return (
-      `Start with ${c.plan[0].name} (${c.plan[0].needs}). ` +
-      `Then: ${c.plan
-        .slice(1)
-        .map((p) => p.name)
-        .join(", ") || "nothing else is needed yet"}.`
-    );
-  }
-  if (/(fit|run|host|can it|what can)/.test(q)) {
-    return c.fits.length
-      ? `It fits ${c.fits.length} of ${c.counts.catalog} catalog apps: ${listWords(c.fits.map((f) => f.name).slice(0, 12))}. ` +
-          (c.misses.length ? `Not a fit: ${c.misses.map((m) => m.name).join(", ")}.` : "")
-      : `None of the ${c.counts.catalog} catalog apps fit on the readings this survey has.`;
-  }
-  if (/(unknown|not measured|missing|could not tell)/.test(q)) {
-    const miss = missingBits(c);
-    return c.unknown.length
-      ? `${c.unknown.length} app${c.unknown.length === 1 ? "" : "s"} could not be judged because ${listWords(miss)} ${miss.length === 1 ? "was" : "were"} not measured: ${c.unknown
-          .map((u) => `${u.name} (${u.unknown.join(", ")})`)
-          .join("; ")}.`
-      : "Every prerequisite the catalog asks about was measured in this survey.";
-  }
-  if (c.examples.length > 0) {
-    return `This desk has no model connected, so here is the measured summary: ${c.describe}. ${c.counts.fits} of ${c.counts.catalog} catalog apps fit. Connect a model (top right) to ask follow-up questions, or try: "What can it run?"`;
-  }
-  return `This desk has no model connected, so here is the measured summary: ${c.describe}. ${c.counts.fits} of ${c.counts.catalog} catalog apps fit.`;
 }

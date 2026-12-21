@@ -59,6 +59,10 @@ test("create stores a survey and the verdict derives three buckets", async () =>
   expect(v!.counts.unknown).toBe(0);
   const immich = v!.misses.find((m) => m.slug === "immich");
   expect(immich?.why[0]).toContain("needs 4 GiB RAM");
+  // The baseline narrative is written in code when the survey is stored —
+  // no model is needed and no scheduler is involved.
+  expect(v!.narrativeBy).toBe("template");
+  expect(v!.narrative).toContain("catalog apps fit");
 });
 
 test("the same machine twice is reported as returning, with the earlier survey attached", async () => {
