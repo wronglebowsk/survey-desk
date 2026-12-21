@@ -13,6 +13,7 @@ import type * as catalogData from "../catalogData.js";
 import type * as chat from "../chat.js";
 import type * as config from "../config.js";
 import type * as desk from "../desk.js";
+import type * as firecrawl from "../firecrawl.js";
 import type * as http from "../http.js";
 import type * as lib_assess from "../lib/assess.js";
 import type * as lib_template from "../lib/template.js";
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   chat: typeof chat;
   config: typeof config;
   desk: typeof desk;
+  firecrawl: typeof firecrawl;
   http: typeof http;
   "lib/assess": typeof lib_assess;
   "lib/template": typeof lib_template;

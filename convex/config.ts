@@ -8,7 +8,8 @@ export const get = query({
     return {
       siteModel,
       siteModelName: siteModel ? (process.env.LLM_MODEL ?? null) : null,
-      firecrawl: Boolean(process.env.FIRECRAWL_API_KEY),
+      firecrawl: true,
+      firecrawlMode: process.env.FIRECRAWL_API_KEY ? "key" : "keyless",
       sentry: Boolean(process.env.SENTRY_DSN),
       appUrl: process.env.APP_URL ?? null,
     };

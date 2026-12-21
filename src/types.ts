@@ -2,6 +2,7 @@ export type Config = {
   siteModel: boolean;
   siteModelName: string | null;
   firecrawl: boolean;
+  firecrawlMode?: string;
   sentry: boolean;
   appUrl: string | null;
 };

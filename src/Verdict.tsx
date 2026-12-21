@@ -664,7 +664,8 @@ export default function Verdict(props: {
       </section>
 
       <p className="backline">
-        <Link to="/">← Survey another machine</Link> · <Link to="/catalog">Browse the catalog</Link>
+        <Link to="/">← Survey another machine</Link> ·{" "}
+        <Link to="/catalog">Browse catalog or add an app via Firecrawl →</Link>
       </p>
     </div>
   );

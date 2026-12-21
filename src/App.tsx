@@ -75,14 +75,14 @@ export default function App() {
             openModel={() => setModelOpen(true)}
           />
         )}
-        {route.name === "catalog" && <Catalog />}
+        {route.name === "catalog" && <Catalog pref={pref} />}
       </main>
 
       <footer className="footer">
         <div className="footer-inner">
           <span>
             Survey Desk · built for <a href="https://buildbreak.sh/">Build Break 2026</a> · Convex
-            + Mastra ·{" "}
+            + Mastra + Firecrawl + Sentry ·{" "}
             <a href="https://github.com/wronglebowsk/survey-desk">source on GitHub</a>
           </span>
           <span className="footer-note">

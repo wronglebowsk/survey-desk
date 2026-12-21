@@ -13,7 +13,8 @@ A survey goes in — dropped as a file, pasted, or streamed straight from a term
 | Step | What happens |
 |---|---|
 | **Survey** | Drop a `survey.json`, paste JSON, run the one-line collector on Linux, macOS, or Windows (auto-opens the verdict in your listening browser tab), or try one of the 8 bundled surveys. |
-| **Assess** | The verdict is computed in code against a 50-service catalog across 13 household categories, in realtime, from the survey's measured sections. |
+| **Assess** | The verdict is computed in code against a 50-service catalog (expandable live from any docs/GitHub URL via Firecrawl) across 13 household categories, in realtime, from the survey's measured sections. |
+| **Grow** | Paste any self-hosted app's docs or GitHub README on `/catalog` — Firecrawl scrapes the page, Mastra drafts its hardware minimums with source citations for human review, and saving it updates every open verdict live. |
 | **Explain** | Every survey gets a baseline verdict narrative assembled in code from the measured facts. Click **Redraft with AI** (or connect your own model) and a Mastra agent redrafts it in plain prose. |
 | **Stack** | Add services manually — or let the Mastra clerk build the stack from your goal. Convex validates fit and running RAM/disk/core budget transactionally, refuses what would run out with both sides of the gap, and writes a copyable markdown install plan for an agent. |
 | **Ask** | *"I want a photo library and Minecraft — build my stack."* The Mastra clerk keeps conversation history and calls tools over the same measured facts: `machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, and `add_to_stack`. |
@@ -62,8 +63,9 @@ You can override it at any time with your own endpoint:
 | Partner | What it does here | Evidence |
 |---|---|---|
 | **Convex** | Schema, indexes, reactive verdicts & live terminal-to-browser handoff (`bySession`), transactional stack budget validation (`setStack`), demo rate limiting (`demoUsage`), HTTP endpoint (`POST /survey`), `"use node"` actions | `convex/schema.ts`, `convex/surveys.ts`, `convex/usage.ts`, `convex/chat.ts`, `convex/catalog.ts`, `convex/http.ts`, `convex/config.ts` |
-| **Mastra** | Agent runtime + 5 tools (`machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, `add_to_stack`) for narrative redrafts and multi-turn goal-to-stack planning | `convex/desk.ts` (`@mastra/core/agent`, `@mastra/core/tools`, `createTool`, zod schemas) |
-| **Sentry** | Live error monitoring, React 19 error hooks + ErrorBoundary, Browser Tracing, Session Replay, Vite source maps (`@sentry/bundler-plugins`), structured logs & metrics, and Mastra AI Agent Tracing (`SentryMastraExporter` + `@mastra/observability`) | `src/instrument.ts`, `src/main.tsx`, `src/Verdict.tsx`, `vite.config.ts`, `convex/desk.ts` |
+| **Firecrawl** | Live catalog growth from any docs or GitHub URL (`firecrawl` Node SDK `/v2/scrape`, works keyless or with `FIRECRAWL_API_KEY`) → Mastra extraction → human-reviewed save into Convex (`origin: "firecrawl"`) that updates verdicts in realtime | `convex/firecrawl.ts`, `convex/catalog.ts`, `src/Catalog.tsx` |
+| **Mastra** | Agent runtime + 5 clerk tools (`machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, `add_to_stack`) for narrative redrafts and multi-turn goal-to-stack planning, plus structured extraction from Firecrawl markdown | `convex/desk.ts`, `convex/firecrawl.ts` (`@mastra/core/agent`, `@mastra/core/tools`, `@mastra/observability`, `createTool`, zod schemas) |
+| **Sentry** | Live error monitoring, React 19 error hooks + ErrorBoundary, Browser Tracing, Session Replay, Vite source maps (`@sentry/bundler-plugins`), structured logs & metrics, and Mastra AI Agent Tracing (`SentryMastraExporter` + `@mastra/observability`) | `src/instrument.ts`, `src/main.tsx`, `src/Verdict.tsx`, `src/Catalog.tsx`, `vite.config.ts`, `convex/desk.ts`, `convex/firecrawl.ts` |
 
 Convex features used: schema, indexes, queries, mutations, internal mutations, actions,
 `"use node"` actions, HTTP actions, realtime subscriptions.
@@ -95,7 +97,7 @@ behind a tunnel and point `LLM_BASE_URL` (or the header panel) at the tunnel's `
 ### Tests
 
 ```bash
-npm test                                   # 57 tests: assessment core, catalog, samples, Convex functions
+npm test                                   # 58 tests: assessment core, catalog, Firecrawl save, samples, Convex functions
 npx tsc -b                                 # frontend types
 npx convex dev --once --typecheck enable   # convex function types
 ```
@@ -124,6 +126,7 @@ npx wrangler deploy
 | `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL` | Vite build | Convex client + HTTP actions endpoints |
 | `VITE_SENTRY_DSN`, `SENTRY_DSN` | Vite build / Convex | live Sentry DSNs (frontend React project + backend `node-mastra` project) |
 | `VITE_SENTRY_RELEASE`, `SENTRY_RELEASE`, `SENTRY_AUTH_TOKEN` | Vite build / Convex | release tagging and automatic hidden source-map uploads via `@sentry/bundler-plugins/vite` |
+| `FIRECRAWL_API_KEY` | Convex deployment | optional Firecrawl API key for higher rate limits (works keyless by default) |
 | `TARGET_URL`, `PROXY_TOKEN`, `PORT` | `scripts/llm-proxy.mjs` | bearer-token gate in front of a LAN model |
 
 ## One-line survey from any machine (Linux, macOS, or Windows)
@@ -157,8 +160,9 @@ convex/
   lib/template.ts  baseline verdict narrative assembled in code from measured facts
   surveys.ts       create/ingest, bySession (live handoff), verdict, context, setStack, setNarrative
   usage.ts         per-survey + hourly rate limiter for the built-in demo model
-  catalog.ts       list, internal seed (50 entries), lexical search ("Google Photos" → Immich)
-  catalogData.ts   50 catalog entries across 13 categories (requirements, gpuNeeds, replaces, depends, requires)
+  catalog.ts       list, internal seed (50 entries), lexical search, addFromFirecrawl
+  catalogData.ts   50 seed catalog entries across 13 categories (requirements, gpuNeeds, replaces, depends, requires)
+  firecrawl.ts     "use node": Firecrawl scrape + Mastra catalog-entry extraction for human review
   desk.ts          "use node": Mastra explain + multi-turn ask with 5 tools (incl. add_to_stack)
   chat.ts          message list + append
   config.ts        what this deployment has switched on (names only, never keys)
@@ -180,7 +184,7 @@ The Linux survey collector base (`public/collect.py`), the initial 13 catalog en
 
 ## Planned next (Week 2+)
 
-- **Firecrawl** catalog growth ("paste any self-hosted app's docs URL → extract requirements into the live catalog").
 - **Daytona** "digital twin": create a sandbox sized to the surveyed machine's CPU/RAM/disk and dry-run the stack install plan.
+- **Supermemory** fleet memory: coordinate stacks across multiple surveyed machines in a homelab.
 
 Screenshots: `docs/screenshots/` (including `verdict-old-mini.png` for all three buckets and `verdict-ask.png` for live Mastra stack building).

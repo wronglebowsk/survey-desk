@@ -1225,3 +1225,60 @@ main {
   color: #fca5a5;
   font-size: 0.74rem;
 }
+.firecrawl-box {
+  margin-top: 18px;
+}
+.ok-banner {
+  margin-top: 10px;
+  background: rgba(110, 231, 183, 0.1);
+  border: 1px solid var(--accent-dim);
+  color: #a7f3d0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.86rem;
+}
+.draft-review {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.draft-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #fcd34d;
+}
+.draft-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.draft-grid label,
+.draft-full {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.draft-grid input,
+.draft-grid select,
+.draft-full input {
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+.origin-fc {
+  color: var(--accent);
+}
+@media (max-width: 900px) {
+  .draft-grid {
+    grid-template-columns: 1fr;
+  }
+}

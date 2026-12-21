@@ -11,19 +11,22 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export const checkAndRecordDemoCall = internalMutation({
   args: {
-    surveyId: v.id("surveys"),
-    kind: v.union(v.literal("explain"), v.literal("ask")),
+    surveyId: v.optional(v.id("surveys")),
+    kind: v.union(v.literal("explain"), v.literal("ask"), v.literal("firecrawl")),
   },
   handler: async (ctx, args) => {
-    const perSurvey = await ctx.db
-      .query("demoUsage")
-      .withIndex("by_survey", (q) => q.eq("surveyId", args.surveyId))
-      .collect();
-    if (perSurvey.length >= DEMO_PER_SURVEY_LIMIT) {
-      return {
-        allowed: false as const,
-        reason: `This survey has used all ${DEMO_PER_SURVEY_LIMIT} built-in demo calls — add your own OpenAI-compatible model in the header to keep going.`,
-      };
+    if (args.surveyId) {
+      const sid = args.surveyId;
+      const perSurvey = await ctx.db
+        .query("demoUsage")
+        .withIndex("by_survey", (q) => q.eq("surveyId", sid))
+        .collect();
+      if (perSurvey.length >= DEMO_PER_SURVEY_LIMIT) {
+        return {
+          allowed: false as const,
+          reason: `This survey has used all ${DEMO_PER_SURVEY_LIMIT} built-in demo calls — add your own OpenAI-compatible model in the header to keep going.`,
+        };
+      }
     }
 
     const since = Date.now() - HOUR_MS;

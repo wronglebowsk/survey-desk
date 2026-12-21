@@ -59,8 +59,8 @@ export default defineSchema({
   }).index("by_survey", ["surveyId"]),
 
   demoUsage: defineTable({
-    surveyId: v.id("surveys"),
-    kind: v.union(v.literal("explain"), v.literal("ask")),
+    surveyId: v.optional(v.id("surveys")),
+    kind: v.union(v.literal("explain"), v.literal("ask"), v.literal("firecrawl")),
     createdAt: v.number(),
   })
     .index("by_survey", ["surveyId"])

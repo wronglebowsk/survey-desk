@@ -172,3 +172,55 @@ test("setStack stores the validated stack, updates desk context, and refuses ove
   const still = await t.query(api.surveys.verdict, { id: created.id });
   expect(still!.stack).toEqual(["caddy"]);
 });
+
+test("addFromFirecrawl saves a reviewed entry, updates verdicts live, and protects seed entries", async () => {
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.catalog.seed, {});
+  const created = await t.mutation(api.surveys.create, { raw: tinySurvey(1.8 * 1024 ** 3), source: "paste" });
+  const before = await t.query(api.surveys.verdict, { id: created.id });
+  expect(before!.counts.catalog).toBe(CATALOG_SEED.length);
+
+  const saved = await t.mutation(api.catalog.addFromFirecrawl, {
+    slug: "linkwarden",
+    name: "Linkwarden",
+    category: "reading & docs",
+    url: "https://linkwarden.app",
+    summary: "Self-hosted collaborative bookmark manager that archives pages before links rot.",
+    ramMinGb: 1,
+    diskGb: 5,
+    cores: 1,
+    gpu: "none",
+    depends: ["caddy"],
+    requires: ["postgres"],
+    replaces: ["Raindrop.io", "Pocket"],
+    roleExample: "Preserves every article and recipe you save, even when the original site disappears.",
+    sourceUrl: "https://docs.linkwarden.app/self-hosting/installation",
+    sourceNote: "Extracted from official installation docs via Firecrawl.",
+  });
+  expect(saved).toEqual({ slug: "linkwarden", updated: false });
+
+  // Live verdict immediately reflects the newly added Firecrawl entry
+  const after = await t.query(api.surveys.verdict, { id: created.id });
+  expect(after!.counts.catalog).toBe(CATALOG_SEED.length + 1);
+  expect(after!.fits.some((f) => f.slug === "linkwarden")).toBe(true);
+
+  // Refuses overwriting built-in seed entries
+  await expect(
+    t.mutation(api.catalog.addFromFirecrawl, {
+      slug: "caddy",
+      name: "Caddy Override",
+      category: "network",
+      url: "https://caddyserver.com",
+      summary: "Attempt to overwrite a seed entry.",
+      ramMinGb: 1,
+      diskGb: 2,
+      cores: 1,
+      gpu: "none",
+      depends: [],
+      requires: [],
+      replaces: ["tunnel"],
+      roleExample: "Should be refused.",
+      sourceUrl: "https://caddyserver.com",
+    }),
+  ).rejects.toThrow(/already in the built-in catalog/);
+});
