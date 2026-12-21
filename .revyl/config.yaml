@@ -1,0 +1,9 @@
+project:
+    id: e564d4ba-cbca-43b7-b704-638d2e836ffd
+session:
+    idle_timeout_seconds: 1800
+build:
+    profiles:
+        preview:
+            web:
+                app_id: 3b64be2e-8919-491b-8beb-6d69f9f74f5c

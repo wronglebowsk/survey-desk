@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "verify:revyl": "node verify/smoke.ts",
     "screenshots": "node scripts/screenshots.mjs",
     "convex:dev": "convex dev",
     "convex:deploy": "convex deploy",
@@ -26,6 +27,7 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
+    "@revyl/verify": "^0.9.4",
     "@sentry/bundler-plugins": "^11.28.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",

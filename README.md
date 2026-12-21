@@ -65,6 +65,7 @@ You can override it at any time with your own endpoint:
 | **Convex** | Schema, indexes, reactive verdicts & live terminal-to-browser handoff (`bySession`), transactional stack budget validation (`setStack`), demo rate limiting (`demoUsage`), HTTP endpoint (`POST /survey`), `"use node"` actions | `convex/schema.ts`, `convex/surveys.ts`, `convex/usage.ts`, `convex/chat.ts`, `convex/catalog.ts`, `convex/http.ts`, `convex/config.ts` |
 | **Firecrawl** | Live catalog growth from any docs or GitHub URL (`firecrawl` Node SDK `/v2/scrape`, works keyless or with `FIRECRAWL_API_KEY`) → Mastra extraction → human-reviewed save into Convex (`origin: "firecrawl"`) that updates verdicts in realtime | `convex/firecrawl.ts`, `convex/catalog.ts`, `src/Catalog.tsx` |
 | **Mastra** | Agent runtime + 5 clerk tools (`machine_facts`, `catalog_fit`, `run_plan`, `stack_status`, `add_to_stack`) for narrative redrafts and multi-turn goal-to-stack planning, plus structured extraction from Firecrawl markdown | `convex/desk.ts`, `convex/firecrawl.ts` (`@mastra/core/agent`, `@mastra/core/tools`, `@mastra/observability`, `createTool`, zod schemas) |
+| **Revyl** | Cloud browser E2E verification (`build tooling` / CI) — intent-level YAML tests for the 3-bucket verdict + Mastra stack builder and Firecrawl catalog flow, `@revyl/verify` TypeScript script, and GitHub Actions workflow | `.revyl/config.yaml`, `.revyl/tests/verdict-stack.yaml`, `.revyl/tests/catalog-firecrawl.yaml`, `verify/smoke.ts`, `.github/workflows/revyl.yml` |
 | **Sentry** | Live error monitoring, React 19 error hooks + ErrorBoundary, Browser Tracing, Session Replay, Vite source maps (`@sentry/bundler-plugins`), structured logs & metrics, and Mastra AI Agent Tracing (`SentryMastraExporter` + `@mastra/observability`) | `src/instrument.ts`, `src/main.tsx`, `src/Verdict.tsx`, `src/Catalog.tsx`, `vite.config.ts`, `convex/desk.ts`, `convex/firecrawl.ts` |
 
 Convex features used: schema, indexes, queries, mutations, internal mutations, actions,
@@ -98,6 +99,7 @@ behind a tunnel and point `LLM_BASE_URL` (or the header panel) at the tunnel's `
 
 ```bash
 npm test                                   # 58 tests: assessment core, catalog, Firecrawl save, samples, Convex functions
+npm run verify:revyl                       # live cloud-browser E2E via @revyl/verify (requires revyl auth or REVYL_API_KEY)
 npx tsc -b                                 # frontend types
 npx convex dev --once --typecheck enable   # convex function types
 ```
@@ -127,6 +129,7 @@ npx wrangler deploy
 | `VITE_SENTRY_DSN`, `SENTRY_DSN` | Vite build / Convex | live Sentry DSNs (frontend React project + backend `node-mastra` project) |
 | `VITE_SENTRY_RELEASE`, `SENTRY_RELEASE`, `SENTRY_AUTH_TOKEN` | Vite build / Convex | release tagging and automatic hidden source-map uploads via `@sentry/bundler-plugins/vite` |
 | `FIRECRAWL_API_KEY` | Convex deployment | optional Firecrawl API key for higher rate limits (works keyless by default) |
+| `REVYL_API_KEY` | GitHub Actions / local CI | Revyl CLI + `@revyl/verify` auth for PR E2E checks (`.github/workflows/revyl.yml`) |
 | `TARGET_URL`, `PROXY_TOKEN`, `PORT` | `scripts/llm-proxy.mjs` | bearer-token gate in front of a LAN model |
 
 ## One-line survey from any machine (Linux, macOS, or Windows)
@@ -175,7 +178,14 @@ public/
 scripts/
   llm-proxy.mjs    bearer-token gate for a LAN model
   screenshots.mjs  Playwright capture + live handoff & Mastra stack-builder verification
-tests/             57 vitest tests: assessment, catalog, samples, convex-test functions
+.revyl/
+  config.yaml      Revyl Web preview profile (Survey Desk)
+  tests/           YAML E2E tests (verdict-stack.yaml, catalog-firecrawl.yaml)
+verify/
+  smoke.ts         @revyl/verify cloud-browser verification script
+.github/workflows/
+  revyl.yml        PR CI workflow running Revyl smoke-tests
+tests/             58 vitest tests (assessment core, catalog, Firecrawl save, real samples, Convex functions)
 ```
 
 ## Attribution

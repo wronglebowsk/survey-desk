@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 .env.sentry-build-plugin
+.verify/
 
 # Local Convex backend state (created by `npx convex dev` local deployments)
 .convex

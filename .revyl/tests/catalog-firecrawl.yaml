@@ -1,0 +1,30 @@
+# Revyl Test Definition
+
+_meta:
+    remote_id: 27a2c4df-b2ee-4198-9309-f4eec0f87c6d
+    remote_version: 1
+    local_version: 1
+    last_synced_at: "2026-12-21T06:30:23Z"
+    checksum: bf565fd09fab24460c2bbf9edd3859995818abb07caa44793cabb247faf1869f
+test:
+    metadata:
+        name: catalog-firecrawl
+        platform: web
+        tags:
+            - smoke
+            - catalog
+            - firecrawl
+    build:
+        name: Survey Desk
+    blocks:
+        - type: instructions
+          step_description: Click the Catalog link in the top navigation bar.
+        - type: validation
+          step_description: The Catalog page is visible showing the 'Add an app from a docs or GitHub URL' card with a Firecrawl + Mastra badge and more than 40 service cards.
+        - type: instructions
+          step_description: Click the Linkwarden example chip in the 'Add an app from a docs or GitHub URL' card.
+        - type: manual
+          step_type: wait
+          step_description: "12"
+        - type: validation
+          step_description: A 'Review draft before saving' form is visible with editable Name, Slug, RAM min, Disk, and Cores fields.

@@ -1,0 +1,32 @@
+# Revyl Test Definition
+
+_meta:
+    remote_id: 9ecc44fd-b6db-46c0-b4e1-f4167f74cc1a
+    remote_version: 1
+    local_version: 1
+    last_synced_at: "2026-12-21T06:30:21Z"
+    checksum: 6fb9f7691416152e8e99eea090e6d11be5c48a7819d015f94b9417d489761f5d
+test:
+    metadata:
+        name: verdict-stack
+        platform: web
+        tags:
+            - smoke
+            - verdict
+            - mastra
+    build:
+        name: Survey Desk
+    blocks:
+        - type: validation
+          step_description: The Survey Desk home page is visible with sample machine buttons including old-mini.
+        - type: instructions
+          step_description: Click the old-mini sample machine button.
+        - type: validation
+          step_description: The verdict page loads for old-mini showing counts for fit, miss, and could not tell.
+        - type: instructions
+          step_description: Click the 'Suggest & build a stack' button.
+        - type: manual
+          step_type: wait
+          step_description: "12"
+        - type: validation
+          step_description: An assistant reply appears in the desk conversation and the Stack & budget panel lists at least one added service with RAM and disk budget bars.

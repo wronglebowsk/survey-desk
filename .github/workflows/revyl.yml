@@ -1,0 +1,26 @@
+name: Revyl E2E Verification
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  revyl-smoke:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.REVYL_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Revyl CLI
+        run: |
+          curl -fsSL https://revyl.com/install.sh | sh
+          echo "$HOME/.revyl/bin" >> "$GITHUB_PATH"
+
+      - name: Sync Revyl tests & run smoke workflow
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
+        run: |
+          revyl test validate .revyl/tests/verdict-stack.yaml
+          revyl test validate .revyl/tests/catalog-firecrawl.yaml
+          revyl workflow run smoke-tests --retries 1 --json
